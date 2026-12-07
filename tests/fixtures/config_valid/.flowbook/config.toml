@@ -1,0 +1,54 @@
+# Fixture: a valid project config. Tests apply one break at a time to a copy.
+version = 1
+
+raise_triggers = [
+  "unclear_root_cause",
+  { signal = "touches_migrations", min_level = "L3" },
+  { paths = ["src/auth/**"], min_level = "L2" },
+]
+
+session = "continue"
+
+[records]
+path = ".flowbook/records"
+staging = ".flowbook/staging"
+lock_timeout_s = 10
+
+[levels]
+default = "L2"
+
+[levels.L1]
+gates = ["ship"]
+
+[levels.L2]
+gates = ["plan", "ship", "findings"]
+model = "any text the core never reads"
+
+[levels.L3]
+gates = ["plan", "impl", "ship", "findings"]
+
+[authority]
+commit = "human"
+push = "human"
+open_change_request = "human"
+post = "outbox"
+paid_build = "approval"
+
+[budgets]
+max_live_workers = 3
+ask_above_usd = 1
+context_pct = 60
+
+[locks]
+app_build = 1
+
+[approval]
+code_ttl_min = 30
+tty_timeout_s = 120
+
+[[data_rules]]
+name = "fixture_rule"
+pattern = "fixture-secret-[0-9]+"
+
+[pack]
+skills_required = ["stage_skills/plan.md"]

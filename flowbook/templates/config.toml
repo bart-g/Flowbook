@@ -1,0 +1,36 @@
+# Flowbook project config. Spec section 6.5. `flowbook check` validates it.
+version = 1
+
+# Levels are optional: rename them, add or remove them, or delete [levels] to make every gate active.
+raise_triggers = [
+  "unclear_root_cause",
+  "file_outside_plan",
+  "public_api_change",
+]
+
+[records]
+path = ".flowbook/records"
+staging = ".flowbook/staging"
+lock_timeout_s = 10
+
+[levels]
+default = "L2"
+
+[levels.L1]
+gates = ["ship"]
+
+[levels.L2]
+gates = ["plan", "ship"]
+
+[levels.L3]
+gates = ["plan", "impl", "ship"]
+
+[authority]
+commit = "human"
+push = "human"
+open_change_request = "human"
+post = "outbox"
+paid_build = "approval"
+
+[budgets]
+context_pct = 60

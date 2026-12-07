@@ -1,0 +1,54 @@
+# Default flow: bug. Stage list from the bug workflow. Spec sections 5 and 6.
+rounds = { entry = "execute" }
+
+[gates]
+plan = "after plan"
+impl = "after review"
+ship = "after confirm"
+
+[[stages]]
+id = "understand"
+skill = "skills/understand/SKILL.md"
+read_only = true
+outputs = [{ path = "context.md", required = true }]
+
+[[stages]]
+id = "investigate"
+skill = "skills/investigate/SKILL.md"
+read_only = true
+outputs = [{ path = "context.md", required = true }]
+
+[[stages]]
+id = "plan"
+skill = "skills/plan/SKILL.md"
+read_only = true
+outputs = [{ path = "PLAN.md", required = true }]
+
+[[stages]]
+id = "execute"
+skill = "skills/execute/SKILL.md"
+read_only = false
+
+[[stages]]
+id = "review"
+skill = "skills/review/SKILL.md"
+read_only = true
+outputs = [{ path = "review-findings.md", required = true }]
+
+[[stages]]
+id = "test"
+skill = "skills/test/SKILL.md"
+read_only = true
+checks = ["tests"]
+
+[[stages]]
+id = "confirm"
+skill = "skills/confirm/SKILL.md"
+read_only = true
+outputs = [{ path = "change-request.md", required = true }]
+
+[[stages]]
+id = "evidence"
+skill = "skills/evidence/SKILL.md"
+read_only = true
+outputs = [{ path = "EVIDENCE.md", required = true }]
