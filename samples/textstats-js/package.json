@@ -1,0 +1,14 @@
+{
+  "name": "textstats",
+  "version": "1.0.0",
+  "description": "Word counts and top words for plain text.",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "bin": { "textstats": "src/cli.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test"
+  }
+}

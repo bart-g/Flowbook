@@ -1,0 +1,12 @@
+diff -ruN a/src/textstats.js b/src/textstats.js
+--- a/src/textstats.js
++++ b/src/textstats.js
+@@ -9,7 +9,7 @@
+ export function words(text) {
+   const trimmed = text.trim();
+   if (trimmed === "") return [];
+-  return trimmed.split(" ");
++  return trimmed.split(/\s+/);
+ }
+ 
+ /**

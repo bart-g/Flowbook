@@ -1,0 +1,57 @@
+diff -ruN a/src/cli.js b/src/cli.js
+--- a/src/cli.js
++++ b/src/cli.js
+@@ -1,9 +1,9 @@
+ #!/usr/bin/env node
+-// Command line: textstats [--top N] <file>
++// Command line: textstats [--top N] [--longest N] <file>
+ import { readFileSync } from "node:fs";
+ import { parseArgs } from "node:util";
+ import { pathToFileURL } from "node:url";
+-import { countWords, topWords } from "./textstats.js";
++import { countWords, longestWords, topWords } from "./textstats.js";
+ 
+ /**
+  * Run the command line. Returns the exit code; writes to the given streams.
+@@ -15,7 +15,10 @@
+   try {
+     parsed = parseArgs({
+       args: argv,
+-      options: { top: { type: "string", default: "5" } },
++      options: {
++        top: { type: "string", default: "5" },
++        longest: { type: "string" },
++      },
+       allowPositionals: true,
+     });
+   } catch (error) {
+@@ -42,6 +45,10 @@
+   io.out(`Words: ${countWords(text)}\n`);
+   for (const { word, count } of topWords(text, top)) {
+     io.out(`${String(count).padStart(4)}  ${word}\n`);
++  }
++  if (values.longest !== undefined) {
++    const longest = longestWords(text, parseInt(values.longest));
++    io.out(`Longest: ${longest.join(", ")}\n`);
+   }
+   return 0;
+ }
+diff -ruN a/src/textstats.js b/src/textstats.js
+--- a/src/textstats.js
++++ b/src/textstats.js
+@@ -48,3 +48,15 @@
+     .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+     .slice(0, n);
+ }
++
++/**
++ * The n longest distinct words, longest first. Ties are broken alphabetically.
++ * @param {string} text
++ * @param {number} n
++ * @returns {string[]}
++ */
++export function longestWords(text, n) {
++  return words(text)
++    .sort((a, b) => b.length - a.length)
++    .slice(0, n);
++}

@@ -1,0 +1,5 @@
+sku,name,quantity,reorder_level,unit_price
+A-100,Blue pen,40,10,0.80
+A-101,Red pen,10,10,0.80
+B-200,Notebook A5,3,5,2.50
+C-300,Stapler,0,2,7.90
