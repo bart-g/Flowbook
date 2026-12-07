@@ -1,0 +1,44 @@
+# Fixture flow with gates in both forms.
+session = "continue"
+rounds = { entry = "execute" }
+close = { requires = ["tests"] }
+
+[gates]
+plan = "after plan"
+impl = { after = "review" }
+ship = { after = "confirm", label = "Ship", requires = ["tests"] }
+
+[[stages]]
+id = "understand"
+skill = "skills/understand/SKILL.md"
+read_only = true
+model = "opaque"
+
+[[stages]]
+id = "plan"
+skill = "stage_skills/plan.md"
+read_only = true
+outputs = [{ path = "PLAN.md", required = true }, { path = "plan.md", at = "task" }]
+handoff = ["Acceptance criteria"]
+
+[[stages]]
+id = "execute"
+skill = "stage_skills/execute.md"
+budget = { context_pct = 50 }
+
+[[stages]]
+id = "review"
+skill = "stage_skills/review.md"
+read_only = true
+
+[[stages]]
+id = "test"
+skill = "stage_skills/test.md"
+read_only = true
+checks = ["tests"]
+
+[[stages]]
+id = "confirm"
+skill = "stage_skills/confirm.md"
+read_only = true
+session = "fresh"

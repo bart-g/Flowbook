@@ -1,0 +1,13 @@
+# Fixture read-only flow: every stage is read_only, so an empty fresh set is allowed.
+[gates]
+findings = "after review"
+
+[[stages]]
+id = "context"
+skill = "stage_skills/context.md"
+read_only = true
+
+[[stages]]
+id = "review"
+skill = "stage_skills/review.md"
+read_only = true

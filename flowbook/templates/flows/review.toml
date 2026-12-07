@@ -1,0 +1,34 @@
+# Default flow: review of someone else's change. Read-only. Gates findings and respond (spec 6.1).
+
+[gates]
+findings = "after review"
+respond = "after drafts"
+
+[[stages]]
+id = "context"
+skill = "skills/context/SKILL.md"
+read_only = true
+outputs = [{ path = "context.md", required = true }, { path = "known-findings.md", required = false }]
+
+[[stages]]
+id = "review"
+skill = "skills/review/SKILL.md"
+read_only = true
+outputs = [{ path = "findings.md", required = true }]
+
+[[stages]]
+id = "drafts"
+skill = "skills/drafts/SKILL.md"
+read_only = true
+outputs = [{ path = "drafts.md", required = true }]
+
+[[stages]]
+id = "post"
+skill = "skills/post/SKILL.md"
+read_only = true
+
+[[stages]]
+id = "evidence"
+skill = "skills/evidence/SKILL.md"
+read_only = true
+outputs = [{ path = "EVIDENCE.md", required = true }]
