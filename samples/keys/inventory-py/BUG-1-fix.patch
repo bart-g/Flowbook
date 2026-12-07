@@ -1,0 +1,12 @@
+diff -ruN a/inventory/stock.py b/inventory/stock.py
+--- a/inventory/stock.py
++++ b/inventory/stock.py
+@@ -53,7 +53,7 @@
+ 
+     The result keeps the input order.
+     """
+-    return [item for item in items if item.quantity < item.reorder_level]
++    return [item for item in items if item.quantity <= item.reorder_level]
+ 
+ 
+ def total_value(items):

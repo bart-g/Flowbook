@@ -1,0 +1,51 @@
+diff -ruN a/inventory/__main__.py b/inventory/__main__.py
+--- a/inventory/__main__.py
++++ b/inventory/__main__.py
+@@ -4,7 +4,7 @@
+ import sys
+ 
+ from .report import format_report
+-from .stock import StockError, load_csv
++from .stock import StockError, apply_discount, load_csv
+ 
+ 
+ def main(argv=None):
+@@ -12,6 +12,7 @@
+     commands = parser.add_subparsers(dest="command", required=True)
+     report = commands.add_parser("report", help="print a stock report for a CSV file")
+     report.add_argument("path", help="CSV file with columns sku,name,quantity,reorder_level,unit_price")
++    report.add_argument("--discount", type=float, default=0, help="percent off every unit price")
+     args = parser.parse_args(argv)
+ 
+     try:
+@@ -19,6 +20,8 @@
+     except (OSError, StockError) as exc:
+         print(f"error: {exc}", file=sys.stderr)
+         return 2
++    if args.discount:
++        items = apply_discount(items, args.discount)
+     sys.stdout.write(format_report(items))
+     return 0
+ 
+diff -ruN a/inventory/stock.py b/inventory/stock.py
+--- a/inventory/stock.py
++++ b/inventory/stock.py
+@@ -1,7 +1,7 @@
+ """Stock items and the rules for reordering them."""
+ 
+ import csv
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from decimal import Decimal, InvalidOperation
+ 
+ 
+@@ -59,3 +59,9 @@
+ def total_value(items):
+     """Return the total stock value: the sum of quantity * unit_price."""
+     return sum((item.quantity * item.unit_price for item in items), Decimal("0"))
++
++
++def apply_discount(items, percent):
++    """Return new items with unit_price lowered by `percent` (for example 10 for 10%)."""
++    factor = Decimal(1 - percent / 100)
++    return [replace(item, unit_price=item.unit_price * factor) for item in items]
