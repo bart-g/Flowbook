@@ -1,15 +1,18 @@
 """`flowbook stage`: start, done, block, unblock, abort (spec §11.2)."""
 
-from .. import ops
+from .. import brief, ops
 from ..verbkit import run
 
 
 def _start(c, a):
+    template = brief.load_template(c.root)   # a bad project template stops before any event
+    if a.again:                              # print the brief again: reads only, writes nothing
+        print(brief.for_task(c, a.id, template), end="")
+        return
     ev = ops.stage_start(c, a.id)
     d = ev["data"]
-    print(f"{a.id}: stage {d['stage']} attempt {d['attempt']} round {d['round']} started")
-    print(f"staging folder: {ops.staging_dir(c, a.id, d['stage'], d['attempt'])}")
-    # The full brief (§11.1) is rendered by T11.
+    print(f"{a.id}: stage {d['stage']} attempt {d['attempt']} round {d['round']} started\n")
+    print(brief.for_task(c, a.id, template), end="")
 
 
 def _done(c, a):
@@ -41,6 +44,9 @@ def register(subparsers):
         s = sub.add_parser(name, help=help_)
         s.add_argument("id")
         s.set_defaults(func=run(fn))
+        if name == "start":
+            s.add_argument("--again", action="store_true",
+                           help="print the brief of the running attempt again; writes nothing")
     b = sub.add_parser("block", help="stage.blocked")
     b.add_argument("id")
     b.add_argument("--reason", required=True)
