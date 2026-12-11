@@ -459,6 +459,8 @@ def append(ctx, task, type_, data):
     build on this. For events whose stamp the CLI computes, a given stamp is replaced."""
     if type_ not in E.CATALOGUE:
         raise Refused(f"unknown event type {type_!r}")
+    if type_ == "outbox.drafted":
+        raise Refused("outbox.drafted: use outbox.add, which hashes the draft itself")
     if type_ == "evidence.added":
         raise Refused("evidence.added: use record_evidence, which hashes the file itself")
 

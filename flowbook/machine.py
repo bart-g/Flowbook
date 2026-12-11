@@ -611,12 +611,17 @@ def apply(st, ev, configs, env):
             o = st["outbox"].get(str(item.get("n")))
             if o is None or o["state"] != "drafted" or o["sha256"] != item.get("sha256"):
                 raise Refused(f"draft {item.get('n')} cannot be approved")
+            if validate and env.file_sha(f"outbox/{item['n']}.md") != o["sha256"]:
+                raise Refused(f"draft {item['n']}: outbox/{item['n']}.md changed since it was "
+                              "drafted (§8.9)")
         for item in drafts:
             st["outbox"][str(item["n"])]["state"] = "approved"
     elif t == "outbox.posted":
         o = st["outbox"].get(str(d.get("n")))
         if o is None or o["state"] != "approved" or o["sha256"] != d.get("sha256"):
             raise Refused(f"draft {d.get('n')} is not approved with this SHA-256")
+        if validate and env.file_sha(f"outbox/{d['n']}.md") != o["sha256"]:
+            raise Refused(f"draft {d['n']}: outbox/{d['n']}.md changed since it was approved (§8.9)")
         o["state"] = "posted"
     elif t == "outbox.withdrawn":
         o = st["outbox"].get(str(d.get("n")))
