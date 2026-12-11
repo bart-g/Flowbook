@@ -17,7 +17,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(__file__))
 
 import record_helpers as h  # noqa: E402
-from flowbook import ops, stamp  # noqa: E402
+from flowbook import ops, outbox, stamp  # noqa: E402
 from flowbook.machine import Refused  # noqa: E402
 
 
@@ -242,8 +242,11 @@ class OptionC(WalkBase):
         with self.assertRaises(Refused):
             ops.task_close(self.m, "T1", reason="x")
         ops.append(self.m, "T1", "question.answered", {"n": 1, "answer": "a", "relayed": True})
-        ops.append(self.m, "T1", "outbox.drafted",
-                   {"n": 1, "path": "outbox/1.md", "sha256": "0" * 64, "target": "comment"})
+        d = os.path.join(self.root, ".flowbook", "staging", "T1")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "c.md"), "w") as f:
+            f.write("a comment\n")
+        outbox.add(self.m, "T1", "c.md", "comment")   # outbox.drafted only through outbox.add
         with self.assertRaises(Refused):
             ops.task_close(self.m, "T1", reason="x")
         ops.append(self.m, "T1", "outbox.withdrawn", {"n": 1, "reason": "not needed"})
