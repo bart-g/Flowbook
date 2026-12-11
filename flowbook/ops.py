@@ -416,7 +416,7 @@ def cancel_request(ctx, task, reason):
                                                      {"reason": reason})])
 
 
-CLI_STAMPED = ("gate.answered",)
+CLI_STAMPED = ("gate.answered", "stage.started", "task.shipped", "gate.requested")
 
 
 def record_evidence(ctx, task, name, kind, check=None, result=None):
@@ -425,6 +425,13 @@ def record_evidence(ctx, task, name, kind, check=None, result=None):
     `evidence/<stage>-<attempt>/<name>`. The `record evidence` verb on top of this is T08."""
     if kind not in ("output", "check", "log", "external"):
         raise Refused(f"unknown evidence kind {kind!r}")
+    if (check is None) != (result is None) or result not in (None, "pass", "fail", "info"):
+        raise Refused("a check needs a result (pass, fail or info), and a result needs a check")
+    if (kind == "check") != (check is not None):
+        raise Refused("kind check needs a check name, and a check name needs kind check")
+    if kind == "external":     # §4.3: outside git; the records folder has no ignored place yet
+        raise Refused("kind external is not supported yet: it must stay outside the records "
+                      "git history (spec §4.3)")
     if os.path.isabs(name) or ".." in name.split("/") or name.startswith("."):
         raise Refused(f"evidence path {name!r} must be relative to the staging folder")
     held = {}
@@ -461,10 +468,15 @@ def append(ctx, task, type_, data):
         raise Refused(f"unknown event type {type_!r}")
     if type_ == "evidence.added":
         raise Refused("evidence.added: use record_evidence, which hashes the file itself")
+    if type_ == "stage.done":
+        raise Refused("stage.done: use stage_done, which checks the contract and hashes the "
+                      "outputs itself")
 
     def build(st, env):
         d = dict(data)
-        if type_ in CLI_STAMPED and st["exists"]:
+        if st["exists"] and (type_ in CLI_STAMPED
+                             or (type_ == "task.closed" and d.get("resolution") == "done"
+                                 and d.get("stamp") is not None)):
             d["stamp"] = env.stamp()
         return [_ev(ctx, type_, d)]
     return _transact(ctx, task, build)
