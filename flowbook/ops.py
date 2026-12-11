@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 
+from . import board
 from . import events as E
 from . import machine as M
 from . import records as R
@@ -128,6 +129,7 @@ def _write(ctx, task, prior, batch, st_before):
     rec.write_atomic(os.path.join(rec.task_dir(task), "task.md"),
                      taskmd.render(st, rec.load_snapshot(st["config_version"])).encode("utf-8"),
                      point="rendered")
+    board.write(rec)
     rec.commit(f"{task}: " + ", ".join(e["type"] for e in sealed))
     return sealed
 
@@ -145,6 +147,7 @@ def _transact(ctx, task, build, files_fn=None, creating=False):
             rec.write_atomic(os.path.join(rec.task_dir(task), "task.md"),
                              taskmd.render(st, rec.load_snapshot(st["config_version"]))
                              .encode("utf-8"))
+            board.write(rec)
             rec.commit(f"{task}: record.repaired")
         st = M.fold(prior, rec.load_snapshot) if prior else M.initial(task)
         st["task"] = task
