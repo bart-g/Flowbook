@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from flowbook import config
+from flowbook import board, config, ops, taskmd
+from flowbook import machine as M
+from flowbook import records as R
 from flowbook.config import Problem
 
 ZERO_HASH = "0" * 64
@@ -71,6 +73,99 @@ def check_c1(project, cfg):
     problems = []
     for events in _event_files(project, cfg):
         problems += verify_chain(events, str(events.parent.name))
+    return problems
+
+
+# ---------------------------------------------------------------- C2, C3, C5, C12 (T10)
+
+
+def _records(project, cfg):
+    return R.Records(R.settings(cfg, str(project)))
+
+
+def _task_ids(project, cfg):
+    return [p.parent.name for p in _event_files(project, cfg)]
+
+
+def check_c2(project, cfg):
+    """Every committed version of each events.jsonl is a prefix of the file on disk (T06 S1)."""
+    rec = _records(project, cfg)
+    return [Problem("C2.history", f"tasks/{task}", msg)
+            for task in _task_ids(project, cfg) for msg in rec.history_check(task)]
+
+
+def _fold(rec, task):
+    """(events, state, problem). A record C1 rejects is skipped here: C1 reports it."""
+    with open(rec.events_path(task), "rb") as fh:
+        raw = fh.read()
+    try:
+        evs, _ = rec.parse(raw)
+        rec.verify(task, evs)
+    except R.RecordError:
+        return None, None, None
+    if not evs:
+        return evs, None, None
+    try:
+        return evs, M.fold(evs, rec.load_snapshot), None
+    except M.Refused as exc:
+        seq = len(evs)
+        st = M.initial(task)    # find the event that was refused, for the message
+        for ev in evs:
+            try:
+                M.apply(st, ev, rec.load_snapshot, None)
+            except M.Refused:
+                seq = ev.get("seq")
+                break
+        return evs, None, Problem("C3.illegal", f"tasks/{task}", f"seq {seq}: {exc}")
+    except R.RecordError as exc:
+        return evs, None, Problem("C3.unfoldable", f"tasks/{task}", str(exc))
+
+
+def check_c3(project, cfg):
+    """Folding every task's events with its pinned snapshot hits no illegal transition."""
+    rec = _records(project, cfg)
+    return [p for p in (_fold(rec, t)[2] for t in _task_ids(project, cfg)) if p]
+
+
+def check_c5(project, cfg):
+    """task.md and board.md equal a fresh render (spec §9.3). Renders in memory; writes nothing."""
+    rec = _records(project, cfg)
+    problems = []
+    for task in _task_ids(project, cfg):
+        e = board.entry(rec, task)
+        if e is None or e.st is None:
+            continue    # C1 or C2 reports why the record cannot be read
+        want = taskmd.render(e.st, e.cfg).encode("utf-8")
+        path = Path(rec.task_dir(task)) / "task.md"
+        if not path.is_file() or path.read_bytes() != want:
+            problems.append(Problem("C5.task_md", f"tasks/{task}/task.md",
+                                    "differs from a fresh render (edited by hand, or not "
+                                    "rendered); run `flowbook render task " + task + "`"))
+    entries = board.load(rec)
+    path = Path(board.path(rec))
+    if entries or path.exists():
+        if not path.is_file() or path.read_bytes() != board.render(entries).encode("utf-8"):
+            problems.append(Problem("C5.board", "board.md",
+                                    "differs from a fresh render (edited by hand, or not "
+                                    "rendered); run `flowbook render board`"))
+    return problems
+
+
+def check_c12(project, cfg):
+    """Every `base` in a task's repos[] is an ancestor of its `target` (§4.4)."""
+    rec = _records(project, cfg)
+    problems = []
+    for task in _task_ids(project, cfg):
+        _, st, _ = _fold(rec, task)
+        for repo in (st or {}).get("repos") or []:
+            where = f"tasks/{task} repo {repo.get('id')}"
+            if not Path(repo.get("path") or "").is_dir():
+                problems.append(Problem("C12.repo_missing", where,
+                                        f"repo path {repo.get('path')} is missing; base not checked",
+                                        "warning"))
+            elif not ops._base_ok(repo):
+                problems.append(Problem("C12.base", where, f"base {repo.get('base')} is not an "
+                                        f"ancestor of {repo.get('target')}"))
     return problems
 
 
@@ -167,17 +262,17 @@ class Check:
 
 CHECKS = {
     "C1": Check("events.jsonl chains verify; seq has no gaps; v and type known", check_c1),
-    "C2": Check("committed events match the file on disk", waits_for="T06 (records history)"),
-    "C3": Check("folding events hits no illegal transition", waits_for="T06 (state machine)"),
+    "C2": Check("committed events match the file on disk", check_c2),
+    "C3": Check("folding events hits no illegal transition", check_c3),
     "C4": Check("human-only events have channel tty or code", waits_for="T07 (human-only event list)"),
-    "C5": Check("task.md and board.md equal a fresh render", waits_for="T06 and T10 (renderers)"),
+    "C5": Check("task.md and board.md equal a fresh render", check_c5),
     "C6": Check("evidence SHA-256 matches its event", waits_for="T08 (evidence path base)"),
     "C7": Check("config rules", check_c7),
     "C8": Check("stage skill paths and pack skills resolve", check_c8),
     "C9": Check("records and staging gitignored; records is its own repo", check_c9),
     "C10": Check("records are committed (warning)", check_c10),
     "C11": Check("pinned config versions have matching snapshots", check_c11),
-    "C12": Check("every repos[] base is an ancestor of its target", waits_for="T06 (repos[] in task.created)"),
+    "C12": Check("every repos[] base is an ancestor of its target", check_c12),
 }
 
 
@@ -207,7 +302,7 @@ def run_all(project):
     skipped = [(cid, c.waits_for) for cid, c in CHECKS.items() if c.run is None]
     if cfg is None or any(p.severity == "error" for p in problems):
         return problems, skipped  # C7 and C8 already ran inside validate_project
-    for cid in ("C1", "C9", "C10", "C11"):
+    for cid in ("C1", "C2", "C3", "C5", "C9", "C10", "C11", "C12"):
         problems += CHECKS[cid].run(project, cfg)
     return problems, skipped
 
