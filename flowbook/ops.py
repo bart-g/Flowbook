@@ -134,8 +134,40 @@ def _write(ctx, task, prior, batch, st_before):
     return sealed
 
 
+SNAPSHOT_TYPES = ("task.created", "task.config_migrated", "task.retyped")
+
+
 def _transact(ctx, task, build, files_fn=None, creating=False):
-    """Run one command under the lock. `build(st, env)` returns the primary events."""
+    """Run one command under the lock. `build(st, env)` returns the primary events.
+    Notify messages (one-time codes, T07) are sent after the lock is released."""
+    from . import channel
+    sent = []                  # filled only once the batch that records the codes is written
+    try:
+        return _transact_locked(ctx, task, build, files_fn, creating, sent)
+    finally:
+        channel.deliver(ctx, sent)
+
+
+def _finish_batch(ctx, task, st, prior, primaries, batch, env, msgs):
+    """T07 under the lock: the human-channel guard (§2.3, §7.3) and the codes `gate.requested`
+    asks for when a notify adapter exists (§7.3 point 1)."""
+    from . import channel
+    extra = []
+
+    def replan(more):
+        extra.extend(more)
+        return M.plan(st, list(primaries) + extra, ctx.records.load_snapshot, env)
+    guard = getattr(ctx, "guard", None)
+    if guard is not None:
+        batch = guard(ctx, task, prior, batch, env, replan)
+    codes, new_msgs = channel.gate_codes(ctx, st, batch)
+    if codes:
+        batch = replan(codes)
+        msgs.extend(new_msgs)
+    return batch
+
+
+def _transact_locked(ctx, task, build, files_fn, creating, msgs):
     _check_id(task)
     rec = ctx.records
     with rec.lock():
@@ -157,10 +189,15 @@ def _transact(ctx, task, build, files_fn=None, creating=False):
             if creating:
                 env = _env(ctx, task, st, primaries[0]["data"]["repos"])
             batch = M.plan(st, primaries, rec.load_snapshot, env)
+            notes = []
+            batch = _finish_batch(ctx, task, st, prior, primaries, batch, env, notes)
         except M.StaleYes as stale:
             req = M.gate_request(st, ctx.config, stale.gate, "ready", env)
             batch = M.plan(st, [req], rec.load_snapshot, env)
+            pending = []
+            batch = _finish_batch(ctx, task, st, prior, [req], batch, env, pending)
             _write(ctx, task, prior, batch, st)
+            msgs.extend(pending)
             raise
         except ContractFailed as cf:
             fail = [{"type": "contract.failed", "actor": dict(E.CLI_ACTOR), "channel": "agent",
@@ -169,12 +206,14 @@ def _transact(ctx, task, build, files_fn=None, creating=False):
             raise
         files = files_fn(st, batch) if files_fn else []
         _scan_batch(ctx, batch, [(lbl, data) for lbl, data, _ in files])
-        if creating:
+        if creating or any(e["type"] in SNAPSHOT_TYPES for e in batch):
             rec.write_snapshot(ctx.version, ctx.config)
         for _, data, dest in files:       # staging copy-in: the same bytes that were hashed
             rec.write_atomic(dest, data)  # and scanned (S3), after the scan, before the append
             R.fault("copying")
-        return _write(ctx, task, prior, batch, st)
+        written = _write(ctx, task, prior, batch, st)
+        msgs.extend(notes)
+        return written
 
 
 def _ev(ctx, t, data):
@@ -354,8 +393,11 @@ def stage_done(ctx, task):
             "stage": run["stage"], "attempt": run["attempt"], "status": status,
             "handoff": {"done": hand.get("Done"), "next": hand.get("Next")},
             "outputs": outputs, "stamp": env.stamp()}))
-        # Path triggers (§6.3) are evaluated here by T07; T06 records no raise.
-        return prim
+        # Path triggers (§6.3, §8.4): evaluated first, so a raise can make the gate of the stage
+        # that just ended active (T07).
+        from . import levels
+        raised = levels.path_raise(cfg, st, env.stamp())
+        return ([raised] if raised else []) + prim
 
     def files_fn(st, batch):
         return [(f"staging file {rel}", data, dest) for rel, (data, dest) in copies.items()]

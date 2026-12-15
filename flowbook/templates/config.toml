@@ -2,6 +2,8 @@
 version = 1
 
 # Levels are optional: rename them, add or remove them, or delete [levels] to make every gate active.
+# Every default level lists the review gates `findings` and `respond` (decision M1-2): a review
+# exists to produce your judgement, so both stay on at every level.
 raise_triggers = [
   "unclear_root_cause",
   "file_outside_plan",
@@ -17,13 +19,13 @@ lock_timeout_s = 10
 default = "L2"
 
 [levels.L1]
-gates = ["ship"]
+gates = ["ship", "findings", "respond"]
 
 [levels.L2]
-gates = ["plan", "ship"]
+gates = ["plan", "ship", "findings", "respond"]
 
 [levels.L3]
-gates = ["plan", "impl", "ship"]
+gates = ["plan", "impl", "ship", "findings", "respond"]
 
 [authority]
 commit = "human"

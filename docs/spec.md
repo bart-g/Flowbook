@@ -257,7 +257,7 @@ through a human channel (§7). State effects are defined in §8.
 | `task.criteria_changed` | H | `criteria[]`, `reason` | replaces criteria |
 | `task.config_migrated` | H | `from`, `to`, `reason` | pins new config version; writes its snapshot |
 | `stage.started` | manager, worker | `stage`, `attempt`, `round`, `session`, `worker`, `stamp` | `ready` → `running` |
-| `attempt.aborted` | manager, H | `stage`, `attempt`, `reason` (for example `worker_lost`) | `running`/`blocked` → `ready`; cursor stays; next attempt |
+| `attempt.aborted` | manager, H, cli (only inside a `task.cancelled` batch) | `stage`, `attempt`, `reason` (for example `worker_lost`) | `running`/`blocked` → `ready`; cursor stays; next attempt |
 | `contract.failed` | cli | `stage`, `attempt`, `missing[]` | none (counted in scorecards) |
 | `stage.done` | worker, manager | `stage`, `attempt`, `status` (`done`/`split`), `handoff{done, next}`, `outputs[]` (`{path, sha256}`), `stamp` | `running` → `ready` or `gate` |
 | `stage.blocked` | worker, manager | `stage`, `attempt`, `reason`, `questions[]` (question numbers `n`) | `running` → `blocked` |
@@ -276,7 +276,7 @@ through a human channel (§7). State effects are defined in §8.
 | `outbox.drafted` | worker, manager | `n`, `path`, `sha256`, `target` (generic, for example `change-request-comment`) | — |
 | `outbox.approved` | H | `drafts[]` (non-empty list of `{n, sha256}`) | drafts → `approved` (§8.9) |
 | `outbox.posted` | H, pack adapter (`cli`) | `n`, `sha256`, `ref` | `approved` → `posted`; refused if the file's SHA-256 differs from the approved one |
-| `outbox.withdrawn` | worker, manager, H | `n`, `reason` | `drafted`/`approved` → `withdrawn` |
+| `outbox.withdrawn` | worker, manager, H, cli (only inside a `task.cancelled` batch) | `n`, `reason` | `drafted`/`approved` → `withdrawn` |
 | `task.shipped` | manager | `stamp`, `links[]` (for example the change request) | `ready` → `shipped` |
 | `round.started` | manager | `round`, `entry_stage`, `reason`, `source`, `repos[]?` | `shipped` → `ready`; optional new `repos[]` (§4.4) |
 | `cancel.requested` | worker, manager | `reason` | none; shown as waiting on the human |
@@ -291,6 +291,10 @@ through a human channel (§7). State effects are defined in §8.
 
 `task.closed` with `resolution: superseded` is human-only. `task.closed` with `done` may come from
 the manager when the guards in §8.2 hold.
+
+**Decided 2026-12-08 (decision M1-1, option A):** the CLI writes `attempt.aborted` and
+`outbox.withdrawn` only inside the batch of a human `task.cancelled` (§8.2), as it writes
+`gate.withdrawn`. Outside such a batch the CLI may not write them.
 
 A `question.answered` with `relayed: true` is the manager's word that the human answered. Nothing
 proves it. This is accepted because answers are not approvals; scorecards count relayed answers
@@ -502,12 +506,15 @@ owns them, and they MUST pass §10.
 
 ```json
 "levels": {
-  "L1": {"gates": ["ship"]},
-  "L2": {"gates": ["plan", "ship"]},
-  "L3": {"gates": ["plan", "impl", "ship"]},
+  "L1": {"gates": ["ship", "findings", "respond"]},
+  "L2": {"gates": ["plan", "ship", "findings", "respond"]},
+  "L3": {"gates": ["plan", "impl", "ship", "findings", "respond"]},
   "default": "L2"
 }
 ```
+
+**Decided 2026-12-11 (decision M1-2):** the default levels list the review gates `findings` and
+`respond`, at every level, so the default `review` flow stops at both whatever the level.
 
 - `levels` is optional. The key `default` is reserved; every other key is a level name.
 - Levels are ordered by the order in which they are declared, lowest first. A level MAY add
@@ -682,7 +689,10 @@ For when the human is not at a terminal the CLI can use (for example, answering 
    `gate.requested` asks for one on its own when a `notify` adapter exists. The CLI creates the code
    and records `approval.code_issued` with only the code's SHA-256, an expiry (`approval.code_ttl_min`)
    and what it is bound to: task, event type, and its arguments (gate and answer, draft numbers and
-   their SHA-256, target level, and so on) and the stamp. This works in every state, `closed` included.
+   their SHA-256, target level, and so on) and the stamp. A code for `task.cancelled` or for `task.closed`
+   with `superseded` is not bound to the stamp, because those actions do not approve content
+   (decision M1-7); instead, such a code is refused once the task is reopened after it was issued
+   (decision M1-9). This works in every state, `closed` included.
 2. The CLI hands the code to the pack's `notify` adapter, which shows it to the human somewhere
    agents do not read (the pack decides where). The code never goes into records or agent output.
    The notify message MUST show, in plain words, the task id and title, the event type and every
@@ -786,10 +796,19 @@ ship are refused with the name of each failed, missing or stale check. The one e
 the CLI refuses `stage.started`, `stage.done`, `task.shipped` and `task.closed`. Recording events
 (notes, evidence, questions) still work. A human `task.config_migrated` re-pins the version; any
 gate that the new config makes inactive is withdrawn, and any newly active gate after a done stage
-is requested.
+is requested. A migration is refused when the new config changes the stage list of the task's flow;
+use retype (§8.5) instead (decision M1-8).
+It is also refused when the task's level does not exist in a new config that has levels, or when the
+new config adds levels to a task that has none; use retype with a level instead (decision M1-10).
+When the new config has no levels, a migration removes the task's level; the human sees this, and
+the gates that stop or start applying, before confirming. Until a human migrates, cancels or
+supersedes it, the task keeps its level and the refusals above say so; a retype does not remove a
+level (decision M1-14).
 
 Events not in this table (notes, questions, outbox, corrections, lessons) are allowed in every
 state except `closed`, where only `note.added`, `lesson.added` and `approval.code_issued` are allowed.
+`approval.code_used` may also be recorded on a closed task, in the batch of the human-only event
+its code approved (§7.3 point 4; decision M1-8).
 `evidence.added` is allowed only in `running` (§4.3).
 
 ### 8.3 Stage attempts
@@ -822,7 +841,9 @@ to a new attempt of the cursor stage. Evidence of earlier attempts stays on disk
 Human-only. Allowed in `ready` or `gate`; a running or blocked attempt is aborted first. The task moves to the current config (new `config_version` and snapshot). The CLI:
 
 1. Maps done stages of the old flow to stages of the new flow with the same id. Only the current
-   round counts, and only the latest attempt of each stage. A mapped stage counts as done only if
+   round counts, and only the latest attempt of each stage. Only stages before the old flow's
+   cursor count, so a stage the task was sent back to and every stage after it run again
+   (decision M1-6). A mapped stage counts as done only if
    the attempt recorded every output that the **new** flow's stage definition requires, and their
    recorded SHA-256 still matches.
 2. Sets the cursor to the first stage of the new flow that is not done. Every stage from the cursor

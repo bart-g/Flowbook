@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from flowbook import board, config, ops, taskmd
+from flowbook import board, config, humanonly, ops, taskmd
 from flowbook import machine as M
 from flowbook import records as R
 from flowbook.config import Problem
@@ -110,9 +110,13 @@ def _fold(rec, task):
     except M.Refused as exc:
         seq = len(evs)
         st = M.initial(task)    # find the event that was refused, for the message
+        try:
+            types = M.batch_types(evs)
+        except M.Refused as bad:    # a `batch` field that does not match its events (R2-S1)
+            return evs, None, Problem("C3.illegal", f"tasks/{task}", str(bad))
         for ev in evs:
             try:
-                M.apply(st, ev, rec.load_snapshot, None)
+                M.apply(st, ev, rec.load_snapshot, None, types.get(ev.get("seq")))
             except M.Refused:
                 seq = ev.get("seq")
                 break
@@ -148,6 +152,18 @@ def check_c5(project, cfg):
             problems.append(Problem("C5.board", "board.md",
                                     "differs from a fresh render (edited by hand, or not "
                                     "rendered); run `flowbook render board`"))
+    return problems
+
+
+def check_c4(project, cfg):
+    """Every human-only event has channel tty or code (§10 C4). The list and the check are
+    `flowbook.humanonly` (T07); a record C1 rejects is skipped here."""
+    rec = _records(project, cfg)
+    problems = []
+    for task in _task_ids(project, cfg):
+        evs, _, _ = _fold(rec, task)
+        for seq, msg in humanonly.c4_problems(evs or []):
+            problems.append(Problem("C4.human_channel", f"tasks/{task}", f"seq {seq}: {msg}"))
     return problems
 
 
@@ -264,7 +280,7 @@ CHECKS = {
     "C1": Check("events.jsonl chains verify; seq has no gaps; v and type known", check_c1),
     "C2": Check("committed events match the file on disk", check_c2),
     "C3": Check("folding events hits no illegal transition", check_c3),
-    "C4": Check("human-only events have channel tty or code", waits_for="T07 (human-only event list)"),
+    "C4": Check("human-only events have channel tty or code", check_c4),
     "C5": Check("task.md and board.md equal a fresh render", check_c5),
     "C6": Check("evidence SHA-256 matches its event", waits_for="T08 (evidence path base)"),
     "C7": Check("config rules", check_c7),
@@ -302,7 +318,7 @@ def run_all(project):
     skipped = [(cid, c.waits_for) for cid, c in CHECKS.items() if c.run is None]
     if cfg is None or any(p.severity == "error" for p in problems):
         return problems, skipped  # C7 and C8 already ran inside validate_project
-    for cid in ("C1", "C2", "C3", "C5", "C9", "C10", "C11", "C12"):
+    for cid in ("C1", "C2", "C3", "C4", "C5", "C9", "C10", "C11", "C12"):
         problems += CHECKS[cid].run(project, cfg)
     return problems, skipped
 

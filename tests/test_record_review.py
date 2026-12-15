@@ -257,13 +257,29 @@ class M4FullBase(Base):
 
 
 class M5RetypeWithPendingGate(Base):
-    def test_retype_refused_while_gate_pending(self):
+    # Changed by T07 (AC2b, spec §8.5 step 3): the retype batch withdraws the old flow's pending
+    # gates first (reason `retyped`), so none survives the retype. A bare `task.retyped` applied
+    # while a gate is pending is still refused.
+    RETYPE = {"from_flow": "task", "to_flow": "task", "cursor": "execute", "carried": [],
+              "reason": "x"}
+
+    def test_retype_withdraws_pending_gates_in_its_batch(self):
         self.to_plan_gate()
         st = ops.load(self.m, "T1")
+        evs = ops.append(self.hu, "T1", "task.retyped",
+                         dict(self.RETYPE, config_version=st["config_version"]))
+        self.assertEqual([e["type"] for e in evs],
+                         ["gate.withdrawn", "task.retyped", "gate.requested"])
+        self.assertEqual(evs[0]["data"], {"gate": "plan", "reason": "retyped"})
+        self.assertEqual(sorted(ops.load(self.m, "T1")["pending"]), ["plan"])   # the new request
+
+    def test_bare_retype_refused_while_gate_pending(self):
+        self.to_plan_gate()
+        st = ops.load(self.m, "T1")
+        ev = {"type": "task.retyped", "actor": dict(h.HUMAN), "channel": "tty",
+              "data": dict(self.RETYPE, config_version=st["config_version"])}
         with self.assertRaises(Refused):
-            ops.append(self.hu, "T1", "task.retyped", {
-                "from_flow": "task", "to_flow": "task", "cursor": "execute", "carried": [],
-                "config_version": st["config_version"], "reason": "x"})
+            machine.apply(st, ev, self.m.records.load_snapshot, None)
 
 
 class M6LeaveGateUsesAnsweredGates(unittest.TestCase):
