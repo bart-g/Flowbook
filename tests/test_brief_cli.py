@@ -1,5 +1,5 @@
 """T11 AC2, AC4, AC5, AC6, AC7: `flowbook stage start` prints the brief; printing it again
-writes nothing; a broken override refuses before any event; the brief is tool neutral."""
+writes nothing; the brief is tool neutral. The project template is in test_brief_pinned.py."""
 
 import argparse
 import ast
@@ -106,27 +106,6 @@ class StageStart(unittest.TestCase):
         self.assertIn("no stage attempt is running", err)
         self.assertEqual(out, "")
         self.assertEqual(self.everything(), before)
-
-    def test_broken_override_refuses_before_any_event(self):
-        path = os.path.join(self.root, brief.OVERRIDE)
-        os.makedirs(os.path.dirname(path))
-        with open(path, "w") as f:
-            f.write("${task}\n")
-        before = self.everything()
-        code, out, err = self.cli("stage", "start", "T1")
-        self.assertEqual(code, 1)
-        self.assertIn("brief.template_broken", err)
-        self.assertEqual(self.everything(), before)
-        self.assertEqual(ops.load(self.m, "T1")["state"], "ready")
-
-    def test_project_override_is_used_by_stage_start(self):
-        path = os.path.join(self.root, brief.OVERRIDE)
-        os.makedirs(os.path.dirname(path))
-        with open(path, "w") as f:
-            f.write("OUR BRIEF\n" + "".join("${" + n + "}\n" for n in brief.FIELDS))
-        code, out, err = self.cli("stage", "start", "T1")
-        self.assertEqual(code, 0, err)
-        self.assertIn("OUR BRIEF\n", out)
 
     def test_brief_is_read_from_the_pinned_snapshot(self):
         """A later config change does not change the brief of a running attempt (§11.1)."""

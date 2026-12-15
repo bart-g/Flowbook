@@ -19,7 +19,6 @@ strongest option in v1.
 import sys
 
 from .. import channel, humankit, ops, project, records, stamp
-from ..config import ConfigError
 from ..machine import Refused
 
 
@@ -70,6 +69,6 @@ def run(args):
     except Refused as e:
         print(f"flowbook: refused: {e}", file=sys.stderr)
         return 2
-    except (project.ProjectError, records.RecordError, stamp.StampError, ConfigError) as e:
+    except (project.ProjectError, records.RecordError, stamp.StampError) as e:
         print(f"flowbook: error: {e}", file=sys.stderr)
         return 1

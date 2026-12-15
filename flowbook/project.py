@@ -23,10 +23,14 @@ def project_root(cwd=None):
 
 
 def load_project(cwd=None):
-    """(root, resolved config). The loader is T05's `flowbook.config.load_config`."""
+    """(root, resolved config). The loader is T05's `flowbook.config.load_config`. A broken or
+    missing config is a one-line ProjectError, which every verb already prints."""
     root = project_root(cwd)
     from . import config  # owned by T05
-    return root, config.load_config(root)
+    try:
+        return root, config.load_config(root)
+    except config.ConfigError as e:
+        raise ProjectError(e.one_line()) from None
 
 
 def actor_from_env():

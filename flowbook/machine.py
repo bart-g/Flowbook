@@ -412,10 +412,11 @@ def apply(st, ev, configs, env, batch=None):
 
     def live_config():
         if validate and env.config_version != st["config_version"]:
+            changed = " (the brief template changed)" if template_changed(cfg, env.config) else ""
             if st["level"] is not None and level_names(env.config) is None:
-                raise Refused(f"{t}: " + levels_dropped(st))
+                raise Refused(f"{t}: " + levels_dropped(st) + changed)
             raise Refused(f"{t}: the project config changed since the task pinned "
-                          f"{st['config_version'][:12]}; a human must migrate it")
+                          f"{st['config_version'][:12]}{changed}; a human must migrate it")
 
     def match_running():
         run = st["running"]
@@ -823,6 +824,11 @@ def apply(st, ev, configs, env, batch=None):
     if t in STAMPED and d.get("stamp"):
         st["last_stamp"] = d["stamp"]
     _finish(st, ev, flow)
+
+
+def template_changed(old_cfg, new_cfg):
+    """True when the project's brief template (spec §6.5) differs between two configs."""
+    return old_cfg.get("brief_template") != new_cfg.get("brief_template")
 
 
 def levels_dropped(st):

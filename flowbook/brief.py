@@ -3,8 +3,10 @@
 The brief is filled from the folded events and the task's pinned config snapshot only: no clock,
 no environment, no live config. So the same record gives the same bytes. The text around the
 fields comes from a template: `flowbook/templates/brief.md`, or the project's own file at
-`.flowbook/templates/brief.md` in the main checkout, which wins. A project template must use every
-field and no other; a bad one is a `BriefError`, never a silent fallback to the default.
+`.flowbook/templates/brief.md` in the main checkout, which wins. The config loader reads the
+project's file with `load_template` and keeps its text in the resolved config as `brief_template`,
+so it is pinned with the config version (spec §6.5). A project template must use every field and
+no other; a bad one is a config error, never a silent fallback to the default.
 
 Printing a brief writes nothing: `for_task` reads through `ops.load`, which takes no lock.
 """
@@ -49,7 +51,7 @@ class BriefError(ProjectError):
 
     def __init__(self, code, where, message):
         super().__init__(f"{code} {where}: {message}")
-        self.code, self.where = code, where
+        self.code, self.where, self.message = code, where, message
 
 
 # ---------------------------------------------------------------- template
@@ -78,10 +80,10 @@ def check_template(text, where):
 
 
 def load_template(root):
-    """The project's template if it has one, else the default. Checked either way."""
+    """The text of the project's own template, checked; None if the project has none."""
     path = os.path.join(root, OVERRIDE)
     if not os.path.lexists(path):
-        return default_template()
+        return None
     if not os.path.isfile(path):
         raise BriefError("brief.template_missing", OVERRIDE,
                          "the path exists but is not a readable file (a dangling link or a "
@@ -234,12 +236,13 @@ def render(st, cfg, template=None):
     return fill(template, fields(st, cfg))
 
 
-def for_task(ctx, task, template=None):
-    """Read the record (no lock, no write) and render the brief from the pinned snapshot."""
+def for_task(ctx, task):
+    """Read the record (no lock, no write) and render the brief from the pinned snapshot, with the
+    template pinned in it."""
     st = ops.load(ctx, task)
     if not st["exists"]:
         raise Refused(f"task {task} does not exist")
     if st["running"] is None:
         raise Refused("no stage attempt is running; start one with `flowbook stage start`")
     cfg = ctx.records.load_snapshot(st["config_version"])
-    return render(st, cfg, load_template(ctx.root) if template is None else template)
+    return render(st, cfg, cfg.get("brief_template"))

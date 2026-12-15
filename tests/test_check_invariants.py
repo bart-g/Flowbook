@@ -1,4 +1,4 @@
-"""wf check: the C1..C12 table, the S1..S8 map, and the checks T05 builds (C1, C7, C8, C9, C10, C11)."""
+"""wf check: the C1..C13 table, the S1..S8 map, and the checks T05 builds (C1, C7, C8, C9, C10, C11)."""
 
 import io
 import json
@@ -21,7 +21,7 @@ def run_cli(*argv):
 
 class Tables(FixtureCase):
     def test_every_spec_invariant_is_listed(self):
-        self.assertEqual([f"C{i}" for i in range(1, 13)], list(invariants.CHECKS))
+        self.assertEqual([f"C{i}" for i in range(1, 14)], list(invariants.CHECKS))
         for cid, entry in invariants.CHECKS.items():
             self.assertTrue(entry.run is not None or entry.waits_for, cid)
 
