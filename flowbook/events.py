@@ -13,6 +13,8 @@ HUMAN_CHANNELS = ("tty", "code")
 
 # Who may write each event type (§3.4). "H" means human-only through a human channel.
 # "any" means every actor kind. A type listing "H" among others accepts a human on a human channel.
+# `cli` on `attempt.aborted` and `outbox.withdrawn` is allowed only inside a `task.cancelled` batch
+# (Bart's decision M1-1, option A); `machine._check_actor` enforces that.
 CATALOGUE = {
     "task.created": ("manager", "H"),
     "task.assigned": ("manager",),
@@ -21,7 +23,7 @@ CATALOGUE = {
     "task.criteria_changed": ("H",),
     "task.config_migrated": ("H",),
     "stage.started": ("manager", "worker"),
-    "attempt.aborted": ("manager", "H"),
+    "attempt.aborted": ("manager", "H", "cli"),
     "contract.failed": ("cli",),
     "stage.done": ("worker", "manager"),
     "stage.blocked": ("worker", "manager"),
@@ -40,7 +42,7 @@ CATALOGUE = {
     "outbox.drafted": ("worker", "manager"),
     "outbox.approved": ("H",),
     "outbox.posted": ("H", "cli"),
-    "outbox.withdrawn": ("worker", "manager", "H"),
+    "outbox.withdrawn": ("worker", "manager", "H", "cli"),
     "task.shipped": ("manager",),
     "round.started": ("manager",),
     "cancel.requested": ("worker", "manager"),
@@ -55,6 +57,7 @@ CATALOGUE = {
 }
 
 CLI_ACTOR = {"kind": "cli", "id": "flowbook"}
+CANCEL_BATCH_ONLY = ("attempt.aborted", "outbox.withdrawn")   # `cli` only in a cancel batch
 
 
 class EnvelopeError(ValueError):

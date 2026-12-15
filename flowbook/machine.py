@@ -12,12 +12,13 @@ import os
 import re
 
 from . import events as E
+from . import humanonly
 
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 REPO_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
 FULL_ID = re.compile(r"([0-9a-f]{40}|[0-9a-f]{64})\Z")
 CLOSED_OK = ("note.added", "lesson.added", "approval.code_issued", "record.repaired",
-             "task.reopened")
+             "task.reopened", "approval.code_used")
 STAMPED = ("stage.started", "stage.done", "gate.requested", "gate.answered", "task.shipped",
            "evidence.added")
 
@@ -123,17 +124,43 @@ def initial(task):
         "evidence": [], "questions": {}, "blocked_on": [], "outbox": {},
         "shipped_stamp": None, "last_stamp": None, "handoffs": [], "notes": [],
         "corrections": [], "lessons": [], "cancel_requested": None, "n": 0, "last": None,
-        "closed_ts": None,
+        "closed_ts": None, "codes": {}, "code_events": [],
     }
 
 
 def fold(evs, configs):
     """The state after every event. `configs(version)` returns a pinned config snapshot."""
     st = initial(evs[0]["task"] if evs else None)
+    types = batch_types(evs)
     for ev in evs:
         E.check_envelope(ev)
-        apply(st, ev, configs, None)
+        apply(st, ev, configs, None, types.get(ev.get("seq")))
     return st
+
+
+def batch_types(evs):
+    """seq -> the set of event types in that event's batch (§2.3 step 6). Refuses a `batch` field
+    that does not match the events' places: the members of a batch are exactly the `n` events
+    from `first` on, consecutive, each with the same `batch` (review N1)."""
+    groups, out = {}, {}
+    for ev in evs:
+        b = ev.get("batch")
+        key = b.get("first") if isinstance(b, dict) else None
+        groups.setdefault(key if key is not None else ("one", ev.get("seq")), []).append(ev)
+    for key, group in groups.items():
+        if isinstance(key, tuple):
+            continue
+        b = group[0]["batch"]
+        n = b.get("n")
+        if not isinstance(n, int) or n < 2 or [e.get("seq") for e in group] != \
+                list(range(key, key + n)) or any(e.get("batch") != b for e in group):
+            raise Refused(f"seq {group[0].get('seq')}: batch {b} does not match the events "
+                          "it names")
+    for group in groups.values():
+        types = {e.get("type") for e in group}
+        for e in group:
+            out[e.get("seq")] = types
+    return out
 
 
 def _idx(flow, sid):
@@ -149,12 +176,11 @@ def _sid(flow, idx):
     return flow["stages"][idx]["id"] if idx < len(flow["stages"]) else None
 
 
-def _check_actor(st, ev):
+def _check_actor(st, ev, batch=None):
     t, actor, ch, data = ev["type"], ev["actor"], ev["channel"], ev.get("data", {})
     allowed = E.CATALOGUE[t]
     kind = actor.get("kind")
-    human_only = allowed == ("H",) or (t == "task.closed" and data.get("resolution") == "superseded") \
-        or (t == "question.answered" and not data.get("relayed"))
+    human_only = humanonly.is_human_only(t, data)
     if kind == "human":
         if ch not in E.HUMAN_CHANNELS:
             raise Refused(f"{t}: a human event needs a human channel (tty or code), not {ch!r}")
@@ -167,6 +193,8 @@ def _check_actor(st, ev):
         raise Refused(f"{t}: channel {ch!r} is only for a human actor")
     if "any" not in allowed and kind not in allowed:
         raise Refused(f"{t}: actor kind {kind!r} may not write it")
+    if kind == "cli" and t in E.CANCEL_BATCH_ONLY and "task.cancelled" not in (batch or ()):
+        raise Refused(f"{t}: the CLI writes it only inside a task.cancelled batch (M1-1)")
     if t == "question.answered" and kind == "manager" and data.get("relayed") is not True:
         raise Refused("question.answered by the manager must be marked relayed")
     if kind == "worker" and st["exists"] and st["worker"] != actor.get("id"):
@@ -324,13 +352,16 @@ def owed_gates(st, cfg):
 
 # ---------------------------------------------------------------- apply
 
-def apply(st, ev, configs, env):
+def apply(st, ev, configs, env, batch=None):
+    """`batch`: the event types of the batch this event belongs to (for the cancel-batch rule)."""
     t, d = ev["type"], ev.get("data", {})
     if t not in E.CATALOGUE:
         raise Refused(f"unknown event type {t!r}")
     if ev.get("task") is not None and st["task"] is not None and ev["task"] != st["task"]:
         raise Refused("event task id differs from the record")
-    _check_actor(st, ev)
+    _check_actor(st, ev, batch)
+    if ev.get("channel") == "code":
+        st["code_events"].append(st["n"] + 1)      # its seq; approval.code_used must name it
     validate = env is not None
 
     def cfg_for(version):
@@ -381,6 +412,8 @@ def apply(st, ev, configs, env):
 
     def live_config():
         if validate and env.config_version != st["config_version"]:
+            if st["level"] is not None and level_names(env.config) is None:
+                raise Refused(f"{t}: " + levels_dropped(st))
             raise Refused(f"{t}: the project config changed since the task pinned "
                           f"{st['config_version'][:12]}; a human must migrate it")
 
@@ -409,8 +442,22 @@ def apply(st, ev, configs, env):
             raise Refused("config_migrated: 'from' is not the pinned version")
         if validate and d.get("to") != env.config_version:
             raise Refused("config_migrated: 'to' is not the live config version")
+        new_cfg = cfg_for(d["to"])
+        new_flow = flow_def(new_cfg, st["flow"])
+        if stage_ids(new_flow) != stage_ids(flow):
+            raise Refused(f"config_migrated: flow {st['flow']} has a different stage list in the "
+                          "new config; use retype")
+        names = level_names(new_cfg)
+        if names is not None and st["level"] is None:
+            raise Refused("config_migrated: the task has no level and the new config has "
+                          "levels; use retype with --level")
+        if names is not None and st["level"] not in names:
+            raise Refused(f"config_migrated: level {st['level']} does not exist in the new "
+                          "config; use retype with a level")
         st["config_version"] = d["to"]
-        flow = flow_def(cfg_for(d["to"]), st["flow"])
+        if names is None:
+            st["level"] = None      # the new config has no levels: the level is removed (M1-14)
+        flow = new_flow
     elif t == "stage.started":
         need("ready")
         if st["pending"]:
@@ -568,7 +615,7 @@ def apply(st, ev, configs, env):
         if d.get("to") not in names:
             raise Refused(f"level {d.get('to')!r} is not declared (top is {names[-1]})")
         up = names.index(d["to"]) > names.index(d["from"])
-        if up != (t == "level.raised"):
+        if d["to"] == d["from"] or up != (t == "level.raised"):
             raise Refused(f"{t}: {d['from']} to {d['to']} goes the wrong way")
         st["level"] = d["to"]
         st["raises"].append({"type": t, "from": d["from"], "to": d["to"],
@@ -669,14 +716,47 @@ def apply(st, ev, configs, env):
         need("ready", "gate")
         if st["pending"]:
             raise Refused("retype: pending gates of the old flow must be withdrawn first")
-        st["flows_prev"].append(st["flow"])
-        st["config_version"] = d["config_version"]
+        if d.get("from_flow") != st["flow"]:
+            raise Refused(f"retype: from_flow is {st['flow']}, not {d.get('from_flow')}")
+        if validate and d.get("config_version") != env.config_version:
+            raise Refused("retype: config_version is not the live config version")
         new_cfg = cfg_for(d["config_version"])
         flow = flow_def(new_cfg, d["to_flow"])
+        names = level_names(new_cfg)
+        final = d.get("to_level") or st["level"]
+        if names is None:
+            if st["level"] is not None:
+                raise Refused("retype: " + levels_dropped(st) + " (a retype keeps or changes a "
+                              "level, it does not remove one, §8.5)")
+            if final is not None:
+                raise Refused("retype: the new config has no levels")
+        elif final not in names:
+            raise Refused(f"retype: level must be one of {names}")
+        elif flow.get("levels") and final not in flow["levels"]:
+            raise Refused(f"retype: flow {d['to_flow']} does not support level {final}; "
+                          "give a level it supports (--level)")
+        if validate:
+            want = retype_data(st, cfg, new_cfg, d["config_version"], d["to_flow"],
+                               d.get("to_level"), env)
+            if (d.get("cursor"), sorted(d.get("carried") or [])) != (want["cursor"],
+                                                                      want["carried"]):
+                raise Refused(f"retype: cursor and carried must be {want['cursor']!r} and "
+                              f"{want['carried']} (§8.5)")
+        st["flows_prev"].append(st["flow"])
+        if st["level"] is None and final is not None:
+            # A task without a level gets one: there is no level to raise or lower from, so no
+            # level event follows (`_plan_retype`).
+            st.update(level=final, level_chosen=final)
+        st["config_version"] = d["config_version"]
         st["flow"] = d["to_flow"]
         st["cursor"] = _idx(flow, d.get("cursor"))
-        if d.get("to_level"):
-            st["level"] = d["to_level"]
+        # §8.5 step 3: only the carried answers of this round still count. The level changes
+        # through the level event that follows in the same batch (step 4).
+        carried = set(d.get("carried") or [])
+        st["answers"] = [a for a in st["answers"] if a["round"] != st["round"]
+                         or (a["answer"] == "yes" and a["gate"] in carried)]
+        st["yes_since_start"] = [a for a in st["yes_since_start"] if a["gate"] in carried]
+        st["leaving"] = []
     elif t == "task.closed":
         res = d.get("resolution")
         if res == "superseded":
@@ -724,10 +804,90 @@ def apply(st, ev, configs, env):
         st.update(state="ready", resolution=None, repos=copy.deepcopy(d["repos"]),
                   cursor=_idx(flow, entry), round=st["round"] + 1, yes_since_start=[],
                   pending={}, leaving=[], closed_ts=None)
-    # approval.code_issued, approval.code_used, score.written, record.repaired: no state effect.
+    elif t == "approval.code_issued":
+        if d.get("action") not in humanonly.ACTIONS:
+            raise Refused(f"a code binds a human-only action, not {d.get('action')!r}")
+        if not isinstance(d.get("code_sha256"), str) or d["code_sha256"] in st["codes"]:
+            raise Refused("approval.code_issued: a new code_sha256 is needed")
+        st["codes"][d["code_sha256"]] = {"action": d["action"], "expires": d.get("expires"),
+                                         "bound": d.get("bound"), "used": False}
+    elif t == "approval.code_used":
+        c = st["codes"].get(d.get("code_sha256"))
+        if c is None or c["used"]:
+            raise Refused("approval.code_used: no unused code with this SHA-256")
+        if d.get("event_seq") not in st["code_events"]:
+            raise Refused("approval.code_used: event_seq names no code-channel event of this batch")
+        c["used"] = True
+        st["code_events"] = []
+    # score.written, record.repaired: no state effect.
     if t in STAMPED and d.get("stamp"):
         st["last_stamp"] = d["stamp"]
     _finish(st, ev, flow)
+
+
+def levels_dropped(st):
+    """The refusal for a task that has a level when the live config has none (decision M1-14)."""
+    task = st.get("task") or "<task>"
+    return (f"task {task} keeps level {st['level']}, which it was created with, and its pinned "
+            "config, because the live config has no levels; it cannot start or finish stages "
+            "until a human decides: migrate it (`flowbook human migrate "
+            f"{task} --reason ...`; the level will be removed), or cancel or supersede it")
+
+
+def retype_data(st, old_cfg, new_cfg, version, to_flow, to_level, env):
+    """§8.5 steps 1 to 3: the `task.retyped` data the CLI computes (cursor, carried). The `human
+    retype` kind writes it, and `apply` checks a recorded retype against it in validate mode."""
+    if st["state"] not in ("ready", "gate"):
+        raise Refused(f"retype is allowed in ready or gate, not {st['state']}; a running or "
+                      "blocked attempt must be aborted first (`stage abort`)")
+    old_flow = flow_def(old_cfg, st["flow"])
+    flow = flow_def(new_cfg, to_flow)
+    # Only stages before the old cursor count as done: a stage the human sent back to (`changes`,
+    # `back`) and every stage after it runs again (decision M1-6).
+    before_cursor = set(stage_ids(old_flow)[:st["cursor"]])
+
+    def mapped(sdef):
+        sid = sdef["id"]
+        runs = [r for r in st["runs"] if r["stage"] == sid and r["round"] == st["round"]]
+        if sid not in before_cursor or not runs or runs[-1]["status"] != "done":
+            return False
+        run = runs[-1]
+        for o in sdef.get("outputs", []):
+            if not o.get("required"):
+                continue
+            sha = run["outputs"].get(o["path"])
+            rels = [e["path"] for e in st["evidence"] if e["stage"] == sid
+                    and e["attempt"] == run["attempt"]
+                    and e["path"] in (f"evidence/{sid}-{run['attempt']}/{o['path']}", o["path"])]
+            if not sha or not rels or env.file_sha(rels[0]) != sha:
+                return False
+        return True
+
+    cursor = 0
+    while cursor < len(flow["stages"]) and mapped(flow["stages"][cursor]):
+        cursor += 1
+    try:
+        now = env.stamp()
+    except Refused:
+        now = None
+    carried = []
+    for name, g in gates_of(flow).items():
+        if stage_ids(flow).index(g["after"]) >= cursor:
+            continue
+        mine = [a for a in st["answers"] if a["gate"] == name and a["round"] == st["round"]]
+        if mine and mine[-1]["answer"] == "yes" and now is not None and mine[-1]["stamp"] == now:
+            carried.append(name)
+    names = level_names(new_cfg)
+    if names is not None and not to_level and flow.get("levels") \
+            and st["level"] not in flow["levels"]:
+        raise Refused(f"flow {to_flow} does not support level {st['level']}; give one of "
+                      f"{', '.join(flow['levels'])} with --level")
+    data = {"from_flow": st["flow"], "to_flow": to_flow,
+            "cursor": _sid(flow, cursor), "carried": sorted(carried),
+            "config_version": version}
+    if to_level:
+        data["to_level"] = to_level
+    return data
 
 
 def _ship_close_guard(st, cfg, env, d):
@@ -774,9 +934,19 @@ def plan(st, primaries, configs, env):
         v = work["config_version"]
         return env.config if v == env.config_version else configs(v)
 
+    types = {ev["type"] for ev in primaries}
+
     def add(ev):
-        apply(work, ev, configs, env)
+        apply(work, ev, configs, env, types)
         out.append(ev)
+
+    def withdraw_inactive(reason):
+        if work["state"] != "gate":
+            return
+        active = active_gates(cfg(), flow_def(cfg(), work["flow"]), work["level"])
+        for g in sorted(work["pending"]):
+            if g not in active:
+                add(_cli("gate.withdrawn", {"gate": g, "reason": reason}))
 
     for ev in primaries:
         t, d = ev["type"], ev.get("data", {})
@@ -794,12 +964,41 @@ def plan(st, primaries, configs, env):
             for n in sorted(work["outbox"], key=int):
                 if work["outbox"][n]["state"] in ("drafted", "approved"):
                     add(_cli("outbox.withdrawn", {"n": int(n), "reason": "cancelled"}))
+        if t == "task.retyped" and work["exists"]:
+            for g in sorted(work["pending"]):                       # §8.5 step 3
+                add(_cli("gate.withdrawn", {"gate": g, "reason": "retyped"}))
         add(ev)
-        if t == "stage.done" or (t == "level.raised" and work["state"] in ("ready", "gate",
-                                                                           "shipped")):
+        if t == "level.lowered":
+            withdraw_inactive("level_lowered")                      # §8.4
+        if t == "task.config_migrated":
+            withdraw_inactive("config_migrated")                    # §8.2 "Config version"
+        if t == "task.retyped":
+            _plan_retype(work, ev, cfg(), env, add)
+        if t == "stage.done" or (t in ("level.raised", "task.config_migrated")
+                                 and work["state"] in ("ready", "gate", "shipped")):
             resume_state = "shipped" if work["state"] == "shipped" else "ready"
             if work["state"] == "gate":
                 resume_state = "ready"
             for name in owed_gates(work, cfg()):
                 add(gate_request(work, cfg(), name, resume_state, env))
     return out
+
+
+def _plan_retype(work, ev, cfg, env, add):
+    """§8.5 steps 3 and 4, after `task.retyped` is applied: the level event (human channel,
+    reason `retyped`), then a new request for every active gate before the cursor that was not
+    carried, with `resume_cursor` = the new cursor."""
+    d = ev["data"]
+    to = d.get("to_level")
+    if to and to != work["level"]:
+        names = level_names(cfg)
+        kind = "level.raised" if names.index(to) > names.index(work["level"]) else "level.lowered"
+        add({"type": kind, "actor": dict(ev["actor"]), "channel": ev["channel"],
+             "data": {"from": work["level"], "to": to, "reason": "retyped"}})
+    flow = flow_def(cfg, work["flow"])
+    carried = set(d.get("carried") or [])
+    for name, g in sorted(active_gates(cfg, flow, work["level"]).items(),
+                          key=lambda kv: _idx(flow, kv[1]["after"])):
+        if _idx(flow, g["after"]) < work["cursor"] and name not in carried \
+                and name not in work["pending"]:
+            add(gate_request(work, cfg, name, "ready", env))

@@ -46,9 +46,9 @@ class Table(unittest.TestCase):
         for cid in ("C2", "C3", "C5", "C12"):
             self.assertIsNotNone(invariants.CHECKS[cid].run, cid)
 
-    def test_c4_and_c6_still_wait_with_a_reason(self):
-        self.assertIsNone(invariants.CHECKS["C4"].run)
-        self.assertIn("T07", invariants.CHECKS["C4"].waits_for)
+    def test_c6_still_waits_with_a_reason(self):
+        # T07 built C4 (T07 AC5); C6 still waits for T08.
+        self.assertIsNotNone(invariants.CHECKS["C4"].run)
         self.assertIsNone(invariants.CHECKS["C6"].run)
         self.assertIn("T08", invariants.CHECKS["C6"].waits_for)
 
@@ -183,11 +183,11 @@ class CheckVerb(GitFixtureCase):
             code = cli.main(["check", "--dir", str(self.project)])
         return code, out.getvalue()
 
-    def test_clean_project_passes_and_only_c4_c6_skip(self):
+    def test_clean_project_passes_and_only_c6_skips(self):
         code, out = self.run_check()
         self.assertEqual(0, code, out)
         skips = sorted(x.split()[1].rstrip(":") for x in out.splitlines() if x.startswith("SKIP"))
-        self.assertEqual(["C4", "C6"], skips)
+        self.assertEqual(["C6"], skips)   # C4 is built by T07 (T07 AC5)
 
     def test_hand_edited_board_fails_check(self):
         board = self.records / "board.md"
