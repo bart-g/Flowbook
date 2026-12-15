@@ -47,7 +47,9 @@ class Template(unittest.TestCase):
         brief.check_template(brief.default_template(), "default")
 
     def test_no_override_uses_default(self):
-        self.assertEqual(brief.load_template(self.root), brief.default_template())
+        self.assertIsNone(brief.load_template(self.root))
+        self.assertEqual(brief.render(self.st, self.cfg, None),
+                         brief.render(self.st, self.cfg, brief.default_template()))
 
     def test_project_file_wins(self):
         self.write(full_template("PROJECT BRIEF\n"))

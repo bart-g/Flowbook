@@ -19,9 +19,11 @@ def run(args) -> int:
     for p in problems:
         print(p)
     errors = sum(1 for p in problems if p.severity == "error")
-    warnings = len(problems) - errors
+    warnings = sum(1 for p in problems if p.severity == "warning")
+    notices = len(problems) - errors - warnings
     if not args.quiet:
         for cid, waits in skipped:
             print(f"SKIP {cid}: waits for {waits}")
-        print(f"{errors} error(s), {warnings} warning(s)")
+        print(f"{errors} error(s), {warnings} warning(s)"
+              + (f", {notices} notice(s)" if notices else ""))
     return 1 if errors else 0

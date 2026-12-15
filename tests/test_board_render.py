@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(__file__))
 
 import record_helpers as h  # noqa: E402
-from flowbook import board, machine as M, ops  # noqa: E402
+from flowbook import board, machine as M, ops, outbox  # noqa: E402
 
 HEADER_ROW = ("| ID | Title | Flow | State | Stage | Level | Pending gate | Worker | Round | "
               "Last event time |")
@@ -148,19 +148,11 @@ class Sections(Base):
     def test_outbox_draft_and_cancel_request_wait_on_the_human(self):
         h.new_task(self.mgr, "T1", self.repos)
         h.new_task(self.mgr, "T2", self.repos)
-        try:
-            from flowbook import outbox
-        except ImportError:
-            outbox = None
-        if outbox is not None:
-            staging = os.path.join(self.root, self.cfg["records"]["staging"], "T1")
-            os.makedirs(staging, exist_ok=True)
-            with open(os.path.join(staging, "draft.md"), "w") as f:
-                f.write("a draft\n")
-            outbox.add(self.mgr, "T1", "draft.md", "change request")
-        else:  # fallback goes away once T09 (flowbook.outbox) is on main
-            ops.append(self.mgr, "T1", "outbox.drafted",
-                       {"n": 1, "sha256": "a" * 64, "target": "change request"})
+        staging = os.path.join(self.root, self.cfg["records"]["staging"], "T1")
+        os.makedirs(staging, exist_ok=True)
+        with open(os.path.join(staging, "draft.md"), "w") as f:
+            f.write("a draft\n")
+        outbox.add(self.mgr, "T1", "draft.md", "change request")
         ops.cancel_request(self.mgr, "T2", reason="not needed")
         self.assertEqual(["T1", "T2"],
                          self.ids_in(board.render_records(self.rec), "Waiting on you"))

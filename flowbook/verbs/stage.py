@@ -5,14 +5,13 @@ from ..verbkit import run
 
 
 def _start(c, a):
-    template = brief.load_template(c.root)   # a bad project template stops before any event
-    if a.again:                              # print the brief again: reads only, writes nothing
-        print(brief.for_task(c, a.id, template), end="")
+    if a.again:     # print the brief again: reads only, writes nothing
+        print(brief.for_task(c, a.id), end="")
         return
     ev = ops.stage_start(c, a.id)
     d = ev["data"]
     print(f"{a.id}: stage {d['stage']} attempt {d['attempt']} round {d['round']} started\n")
-    print(brief.for_task(c, a.id, template), end="")
+    print(brief.for_task(c, a.id), end="")
 
 
 def _done(c, a):

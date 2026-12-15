@@ -1,6 +1,6 @@
 """The invariants `wf check` runs (spec section 10), and where the old S1 to S8 checks went.
 
-`CHECKS` lists C1 to C12. Each entry has a runner, or names the task it waits for. `S_CHECKS` maps
+`CHECKS` lists C1 to C13. Each entry has a runner, or names the task it waits for. `S_CHECKS` maps
 each check of the older static file check onto a C check, or onto the static workflow eval (T23).
 """
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from flowbook import board, config, humanonly, ops, taskmd
+from flowbook import board, config, evidence, humanonly, ops, taskmd
 from flowbook import machine as M
 from flowbook import records as R
 from flowbook.config import Problem
@@ -185,6 +185,28 @@ def check_c12(project, cfg):
     return problems
 
 
+def check_c6(project, cfg):
+    """Every evidence file's SHA-256 matches its event. `flowbook.evidence` does the work (T08)."""
+    return evidence.verify_records(records_dir(project, cfg))
+
+
+def check_c13(project, cfg):
+    """A notice, not an error: an open task has a level, the live config has none (M1-15)."""
+    if M.level_names(cfg) is not None:
+        return []
+    rec = _records(project, cfg)
+    problems = []
+    for task in _task_ids(project, cfg):
+        _, st, _ = _fold(rec, task)
+        if st is None or st["state"] == "closed" or st["level"] is None:
+            continue
+        problems.append(Problem("C13.level_without_levels", f"tasks/{task}",
+                                f"the task has level {st['level']}, but the live config has no "
+                                "levels; a human can migrate it (this removes the level), or "
+                                "cancel or supersede it", "notice"))
+    return problems
+
+
 # ---------------------------------------------------------------- C7, C8
 
 
@@ -282,13 +304,14 @@ CHECKS = {
     "C3": Check("folding events hits no illegal transition", check_c3),
     "C4": Check("human-only events have channel tty or code", check_c4),
     "C5": Check("task.md and board.md equal a fresh render", check_c5),
-    "C6": Check("evidence SHA-256 matches its event", waits_for="T08 (evidence path base)"),
+    "C6": Check("evidence SHA-256 matches its event", check_c6),
     "C7": Check("config rules", check_c7),
     "C8": Check("stage skill paths and pack skills resolve", check_c8),
     "C9": Check("records and staging gitignored; records is its own repo", check_c9),
     "C10": Check("records are committed (warning)", check_c10),
     "C11": Check("pinned config versions have matching snapshots", check_c11),
     "C12": Check("every repos[] base is an ancestor of its target", check_c12),
+    "C13": Check("no open task has a level while the config has no levels (notice)", check_c13),
 }
 
 
@@ -318,7 +341,7 @@ def run_all(project):
     skipped = [(cid, c.waits_for) for cid, c in CHECKS.items() if c.run is None]
     if cfg is None or any(p.severity == "error" for p in problems):
         return problems, skipped  # C7 and C8 already ran inside validate_project
-    for cid in ("C1", "C2", "C3", "C4", "C5", "C9", "C10", "C11", "C12"):
+    for cid in ("C1", "C2", "C3", "C4", "C5", "C6", "C9", "C10", "C11", "C12", "C13"):
         problems += CHECKS[cid].run(project, cfg)
     return problems, skipped
 

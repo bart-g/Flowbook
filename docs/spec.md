@@ -655,7 +655,9 @@ change lands on the main checkout, and even then a running task keeps its pinned
 human migrates it. `wf check` warns when a task's changed paths include `.flowbook/`.
 
 The **config version** is the SHA-256 of the canonical form (§3.2) of the resolved config. Files
-under the records and staging folders are not part of it.
+under the records and staging folders are not part of it. The text of the project's own brief
+template (`.flowbook/templates/brief.md`), if it has one, is part of the resolved config as
+`brief_template`, so it is pinned with the config version (decision M1-3).
 
 ## 7. Human-only actions and the approval channel
 
@@ -964,6 +966,7 @@ renders every task and the board in memory, compares with the files, and reports
 | C10 | Records are committed (warning, not error). |
 | C11 | Every pinned `config_version` has a snapshot whose hash matches. |
 | C12 | Every `base` in `repos[]` is an ancestor of its `target` (§4.4). |
+| C13 | No open task has a level while the live config has no levels (notice, not error; the exit code does not change; decision M1-15). |
 
 T05 maps the existing S1 to S8 checks onto these and adds any that are missing.
 

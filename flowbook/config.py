@@ -4,8 +4,9 @@ The resolved config is `.flowbook/config.toml` plus every `.flowbook/flows/<id>.
 under `flows`. Other tasks call `load_config(project_dir)`: it returns the validated config as plain
 data (dicts, lists, strings, numbers), or raises `ConfigError`.
 
-The returned config is the file content with one change: a gate in the short form `"after plan"`
-becomes `{"after": "plan"}` (spec 6.1). Defaults are not filled in, so the config version only
+The returned config is the file content with two changes: a gate in the short form `"after plan"`
+becomes `{"after": "plan"}` (spec 6.1), and the text of the project's own brief template, if it has
+one, is added as `brief_template` (spec 6.5). Defaults are not filled in, so the config version only
 changes when the files change. `DEFAULTS` holds the spec defaults for readers.
 
 Every problem has a stable code. The C7 rules of spec section 10 and the C8 skill check live here,
@@ -51,10 +52,10 @@ class Problem:
     code: str
     where: str
     message: str
-    severity: str = "error"  # "error" or "warning"
+    severity: str = "error"  # "error", "warning" or "notice"
 
     def __str__(self):
-        tag = "ERROR" if self.severity == "error" else "WARN"
+        tag = {"error": "ERROR", "warning": "WARN", "notice": "NOTICE"}[self.severity]
         return f"{tag} {self.code} {self.where}: {self.message}"
 
 
@@ -62,6 +63,12 @@ class ConfigError(Exception):
     def __init__(self, problems):
         self.problems = list(problems)
         super().__init__("\n".join(str(p) for p in self.problems))
+
+    def one_line(self):
+        """The first problem, and how many more there are, on one line."""
+        first, more = self.problems[0], len(self.problems) - 1
+        text = " ".join(f"{first.code} {first.where}: {first.message}".split())
+        return text + (f" (and {more} more; run `flowbook check`)" if more else "")
 
 
 # ---------------------------------------------------------------- public API
@@ -84,9 +91,28 @@ def validate_project(project_dir):
         return None, problems
     cfg, more = validate(raw)
     problems += more
-    if cfg is not None:
+    if not has_type_errors(problems):
         problems += check_skills(project, cfg)
+    problems += _add_brief_template(project, cfg)
     return cfg, problems
+
+
+def has_type_errors(problems):
+    """The rules that read across tables need values of the right type, so they wait for that."""
+    return any(p.code == "schema.type" for p in problems)
+
+
+def _add_brief_template(project: Path, cfg: dict):
+    """Spec 6.5: the project's own brief template is part of the resolved config. No template, no
+    key, so the config version of such a project does not change."""
+    from . import brief  # brief imports this module
+    try:
+        text = brief.load_template(project)
+    except brief.BriefError as exc:
+        return [Problem(exc.code, exc.where, exc.message)]
+    if text is not None:
+        cfg["brief_template"] = text
+    return []
 
 
 def read_raw(project: Path):
@@ -199,7 +225,7 @@ def _read_toml(path: Path, problems):
     try:
         with path.open("rb") as fh:
             return tomllib.load(fh)
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         problems.append(Problem("config.parse", str(path), str(exc)))
     except OSError as exc:
         problems.append(Problem("config.parse", str(path), str(exc)))
@@ -296,7 +322,8 @@ class _Validator:
                 self.err("schema.missing", "flows", "at least one flow is required")
             for fid, flow in raw["flows"].items():
                 flows[fid] = self.flow(fid, flow, levels)
-        self.cross(raw, levels, flows)
+        if not has_type_errors(self.problems):
+            self.cross(raw, levels, flows)
         out = dict(raw)
         if "flows" in out and isinstance(out["flows"], dict):
             out["flows"] = {fid: f if f is not None else raw["flows"][fid] for fid, f in flows.items()}

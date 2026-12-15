@@ -28,6 +28,13 @@ def spawn(tmp, spec, fault=None):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE), mark
 
 
+def kill(proc):
+    proc.send_signal(signal.SIGKILL)
+    proc.wait()
+    proc.stdout.close()
+    proc.stderr.close()
+
+
 def batches_complete(evs):
     i = 0
     while i < len(evs):
@@ -63,11 +70,10 @@ class KillMidWrite(unittest.TestCase):
                 if proc.poll() is not None:
                     self.fail(f"child exited before {point}: {proc.stderr.read().decode()}")
                 if time.time() > deadline:
-                    proc.kill()
+                    kill(proc)
                     self.fail(f"fault point {point} never reached")
                 time.sleep(0.02)
-            proc.send_signal(signal.SIGKILL)
-            proc.wait()
+            kill(proc)
             self.assertEqual(proc.returncode, -signal.SIGKILL)
 
             # The next write repairs and continues.
@@ -127,8 +133,7 @@ class KillDuringRepair(unittest.TestCase):
                 self.assertIsNone(proc.poll(), proc.stderr.read().decode() if proc.poll() else "")
                 self.assertLess(time.time(), deadline)
                 time.sleep(0.02)
-            proc.send_signal(signal.SIGKILL)
-            proc.wait()
+            kill(proc)
             ops.append(m, "T1", "note.added", {"kind": "note", "text": "after"})
             evs = h.read_events(p.root, "T1")
             self.assertIsNone(events.verify_chain(evs))

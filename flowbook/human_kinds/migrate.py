@@ -22,12 +22,14 @@ def bound(ctx, st, a):
 
 def effects(old_cfg, new_cfg, st):
     """What the human must see before confirming (decision M1-14): a level the migration removes,
-    and the gates that stop or start applying."""
+    a changed brief template, and the gates that stop or start applying."""
     out = []
     level = st["level"]
     if level is not None and M.level_names(new_cfg) is None:
         out.append(f"removes level {level} (the live config has no levels)")
         level = None
+    if M.template_changed(old_cfg, new_cfg):
+        out.append("changes the brief template (later briefs of this task use the live one)")
     return out + gate_effects(old_cfg, st["flow"], st["level"], new_cfg, st["flow"], level)
 
 
