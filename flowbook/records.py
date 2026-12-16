@@ -83,6 +83,7 @@ class Records:
         self.s = s
         self.path = s.path
         self._snap = {}
+        self.held = []      # events files of faulty tasks, left out of the commit (§2.3 step 2)
 
     # -------------------------------------------------- layout
     def task_dir(self, task):
@@ -190,6 +191,36 @@ class Records:
         if keep < len(head):
             raise RecordError(f"task {task}: repair would cut committed events; not repaired")
 
+    def uncommitted(self):
+        """Tasks whose events.jsonl is not as in HEAD: the only ones `git add -A` could commit a
+        half line from. A writer commits last, so one that died is in this list (§2.3 step 2).
+        One git call that compares file metadata; no log is read. Without an answer: every task."""
+        out = None
+        if os.path.exists(os.path.join(self.path, ".git")):
+            out = self._git("--no-optional-locks", "status", "--porcelain", "-z", "--no-renames",
+                            "--untracked-files=all", "--", ":(glob)tasks/*/events.jsonl")
+        if out is None or out.returncode != 0:
+            d = os.path.join(self.path, "tasks")
+            names = os.listdir(d) if os.path.isdir(d) else []
+        else:
+            names = [entry[3:].split("/")[1] for entry in out.stdout.split("\0") if entry]
+        return sorted(t for t in names if os.path.isfile(self.events_path(t)))
+
+    def tail_state(self, task):
+        """For `wf check`: "repairable" when the next write drops a torn tail or a half batch of
+        this task, "committed" when that tail is already in the git history, else None."""
+        with open(self.events_path(task), "rb") as f:
+            raw = f.read()
+        try:
+            evs, keep = self.parse(raw)
+            self.verify(task, evs)
+        except RecordError:
+            return None
+        head = self.committed(task)
+        if keep == len(raw) or not raw.startswith(head):
+            return None
+        return "repairable" if keep >= len(head) else "committed"
+
     def history_check(self, task):
         """C2 (§10): every committed version of events.jsonl must be a prefix of the file on
         disk. Returns a list of problems; empty when the record is consistent."""
@@ -227,8 +258,8 @@ class Records:
             except E.EnvelopeError as e:
                 raise RecordError(f"task {task}: {e}") from None
 
-    def load_and_repair(self, task, ts):
-        """Under the lock: clear leftovers, drop a torn tail or incomplete batch, verify."""
+    def clear_leftovers(self):
+        """Under the lock: remove what a killed writer left behind (temp files, index.lock)."""
         for dirpath, dirnames, files in os.walk(self.path):
             if ".git" in dirnames:
                 dirnames.remove(".git")
@@ -237,6 +268,15 @@ class Records:
                     os.remove(os.path.join(dirpath, name))
         with contextlib.suppress(FileNotFoundError):
             os.remove(os.path.join(self.path, ".git", "index.lock"))
+
+    def load_and_repair(self, task, ts):
+        """Under the lock: clear leftovers, then repair and load the task being written."""
+        self.clear_leftovers()
+        return self.repair(task, ts)
+
+    def repair(self, task, ts):
+        """Under the lock: drop a torn tail or incomplete batch of one task, verify. Returns
+        (events, True if something was dropped)."""
         p = self.events_path(task)
         if not os.path.exists(p):
             return [], False
@@ -294,8 +334,9 @@ class Records:
 
     # -------------------------------------------------- commit (§2.3 step 8)
     def commit(self, message):
-        """Commit everything. A failure does not undo the append; the next write commits."""
-        add = self._git("add", "-A")
+        """Commit everything but the events files in `held`. A failure does not undo the append;
+        the next write commits."""
+        add = self._git("add", "-A", "--", ".", *(f":(exclude,literal){p}" for p in self.held))
         fault("committing")
         if add.returncode != 0:
             return False

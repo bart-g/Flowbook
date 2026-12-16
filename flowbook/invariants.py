@@ -33,6 +33,10 @@ approval.code_used score.written record.repaired
 RECORDS_IGNORE = (".lock", "*.flowbook-tmp", "usage/")
 
 
+# C1 and C5 after a kill (M1-19): still an error, and the message says that it repairs itself.
+REPAIRABLE = "repairable: the next write to any task fixes it"
+
+
 # ---------------------------------------------------------------- C1
 
 
@@ -51,7 +55,7 @@ def verify_chain(path: Path, where: str):
     """C1 for one events.jsonl: chain, seq without gaps, known `v` and `type`."""
     problems = []
     prev = ZERO_HASH
-    with path.open("r", encoding="utf-8") as fh:
+    with path.open("r", encoding="utf-8", errors="replace") as fh:   # a tail cut in a character
         lines = fh.read().splitlines()
     for n, line in enumerate(lines, start=1):
         try:
@@ -70,9 +74,18 @@ def verify_chain(path: Path, where: str):
 
 
 def check_c1(project, cfg):
+    rec = _records(project, cfg)
     problems = []
     for events in _event_files(project, cfg):
-        problems += verify_chain(events, str(events.parent.name))
+        task = events.parent.name
+        found = verify_chain(events, task)
+        if any(p.code == "C1.chain" for p in found):
+            hint = {"repairable": f" (half-written end; {REPAIRABLE})",
+                    "committed": " (half-written end, already committed to the records history; "
+                                 "flowbook does not repair it)"}.get(rec.tail_state(task), "")
+            found = [Problem(p.code, p.where, p.message + hint, p.severity)
+                     if p.code == "C1.chain" else p for p in found]
+        problems += found
     return problems
 
 
@@ -135,6 +148,7 @@ def check_c5(project, cfg):
     """task.md and board.md equal a fresh render (spec §9.3). Renders in memory; writes nothing."""
     rec = _records(project, cfg)
     problems = []
+    behind = None       # tasks the next write settles; asked only when a task.md differs
     for task in _task_ids(project, cfg):
         e = board.entry(rec, task)
         if e is None or e.st is None:
@@ -142,16 +156,19 @@ def check_c5(project, cfg):
         want = taskmd.render(e.st, e.cfg).encode("utf-8")
         path = Path(rec.task_dir(task)) / "task.md"
         if not path.is_file() or path.read_bytes() != want:
+            behind = rec.uncommitted() if behind is None else behind
             problems.append(Problem("C5.task_md", f"tasks/{task}/task.md",
                                     "differs from a fresh render (edited by hand, or not "
-                                    "rendered); run `flowbook render task " + task + "`"))
+                                    "rendered); run `flowbook render task " + task + "`"
+                                    + (f" ({REPAIRABLE})" if task in behind else "")))
     entries = board.load(rec)
     path = Path(board.path(rec))
     if entries or path.exists():
         if not path.is_file() or path.read_bytes() != board.render(entries).encode("utf-8"):
             problems.append(Problem("C5.board", "board.md",
                                     "differs from a fresh render (edited by hand, or not "
-                                    "rendered); run `flowbook render board`"))
+                                    "rendered); run `flowbook render board` "
+                                    f"({REPAIRABLE})"))
     return problems
 
 
@@ -264,7 +281,7 @@ def check_c11(project, cfg):
     snapdir = records_dir(Path(project), cfg) / "config"
     pinned = set()
     for events in _event_files(project, cfg):
-        for line in events.read_text(encoding="utf-8").splitlines():
+        for line in events.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 ev = json.loads(line)
             except json.JSONDecodeError:

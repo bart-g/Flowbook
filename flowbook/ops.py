@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 from . import board
 from . import events as E
@@ -134,6 +135,57 @@ def _write(ctx, task, prior, batch, st_before):
     return sealed
 
 
+def _render_task(rec, task, evs):
+    """Write one task's task.md from its events, if it is not already so. True if it wrote."""
+    st = M.fold(evs, rec.load_snapshot)
+    text = taskmd.render(st, rec.load_snapshot(st["config_version"])).encode("utf-8")
+    path = os.path.join(rec.task_dir(task), "task.md")
+    if os.path.isfile(path):
+        with open(path, "rb") as f:
+            if f.read() == text:
+                return False
+    rec.write_atomic(path, text)
+    return True
+
+
+def settle(ctx, own=None, own_repaired=None):
+    """§2.3 step 2 for every task but `own`, under the lock and before anything is committed:
+    finish what a killed writer left, so that a commit never holds half a batch. A task with any
+    other fault is left as it is and its events file stays out of the commit, with a warning; it
+    does not stop the command, because the command does not write that task.
+    `own` is the task being written, already repaired by the caller; `own_repaired` holds its
+    events if that repair dropped something. All repairs go into one commit that names them."""
+    rec = ctx.records
+    rec.held = []
+    done = []
+    if own_repaired:
+        _render_task(rec, own, own_repaired)
+        done.append(f"{own}: record.repaired")
+    for task in rec.uncommitted():
+        if task == own:
+            continue
+        try:
+            evs, dropped = rec.repair(task, ctx.clock())
+        except R.RecordError as e:
+            rec.held.append(f"tasks/{task}/events.jsonl")
+            print(f"flowbook: warning: task {task} is damaged and was left out of the commit: "
+                  f"{str(e).removeprefix(f'task {task}: ')}; run `flowbook check` for the detail",
+                  file=sys.stderr)
+            continue
+        if dropped:
+            done.append(f"{task}: " + ("record.repaired" if evs else
+                                       "unfinished first write dropped"))
+            R.fault("repaired")
+        try:
+            if evs and _render_task(rec, task, evs):
+                done.append(f"render: {task} task.md")
+        except (R.RecordError, M.Refused, ValueError):
+            pass    # the log is whole but does not fold: `wf check` C3 reports it
+    if done:
+        board.write(rec)
+        rec.commit("; ".join(done))
+
+
 SNAPSHOT_TYPES = ("task.created", "task.config_migrated", "task.retyped")
 
 
@@ -174,13 +226,7 @@ def _transact_locked(ctx, task, build, files_fn, creating, msgs):
         R.fault("locked")
         rec.ensure_repo()
         prior, repaired = rec.load_and_repair(task, ctx.clock())
-        if repaired and prior:          # render and commit the repair on its own
-            st = M.fold(prior, rec.load_snapshot)
-            rec.write_atomic(os.path.join(rec.task_dir(task), "task.md"),
-                             taskmd.render(st, rec.load_snapshot(st["config_version"]))
-                             .encode("utf-8"))
-            board.write(rec)
-            rec.commit(f"{task}: record.repaired")
+        settle(ctx, task, prior if repaired else None)      # commits the repairs on their own
         st = M.fold(prior, rec.load_snapshot) if prior else M.initial(task)
         st["task"] = task
         env = _env(ctx, task, st)

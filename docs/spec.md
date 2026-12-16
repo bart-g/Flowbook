@@ -143,6 +143,9 @@ so there is exactly one writer at any time, across all tasks and all sessions.
    (§3.3). If anything was dropped, append a `record.repaired` event before anything else. Any
    other chain fault stops
    the command with an error; the CLI never repairs a broken chain silently.
+   Then, because step 8 commits every task, do the same for every other task whose `events.jsonl`
+   is not as last committed, and re-render its `task.md` if it is behind. Another fault in such a
+   task does not stop the command: its `events.jsonl` is left as it is and out of the commit.
 3. **Fold.** Compute the current state by applying all events to the state machine (§8).
 4. **Validate.** Check that the new event is legal in that state, that its actor may write it, and
    that human-only events came through a human channel (§7). Refuse with a named reason otherwise.
@@ -156,9 +159,9 @@ so there is exactly one writer at any time, across all tasks and all sessions.
 7. **Render.** Re-render `task.md` and `board.md`. Write each to `.<name>.flowbook-tmp` in the same
    folder, `fsync` it, then `os.replace` it over the old file. The records repo's own `.gitignore`
    lists `.lock` and `*.flowbook-tmp`, so step 8 never commits them.
-8. **Commit.** Commit the change to the records git history (`git add -A`, `git commit`). A commit
-   failure does not undo the append: the events file is the truth. `wf check` reports uncommitted
-   records, and the next write commits them.
+8. **Commit.** Commit the change to the records git history (`git add -A`, except the files held
+   back in step 2, then `git commit`). A commit failure does not undo the append: the events file
+   is the truth. `wf check` reports uncommitted records, and the next write commits them.
 9. **Unlock.**
 
 **Sync.** When `records.remote` is set, a separate sync process pushes the records history. It
@@ -169,7 +172,7 @@ A hung push therefore cannot block a worker (review item 4).
 step 6 at most one incomplete batch exists, which step 2 removes whole (so a `stage.done` never
 survives without the `gate.requested` written with it); after step 6 the event is durable and
 only the renders or the commit lag. The next write fixes both, because step 2 clears a stale
-`index.lock` and step 8 commits everything not yet committed.
+`index.lock` and step 8 commits everything not yet committed, except the files held back in step 2.
 
 **Human channel and the lock.** A command that needs the `tty` challenge (§7.2) runs the challenge
 **before** step 1, never while holding the lock. It then takes the lock and runs steps 2 to 9 as
@@ -984,7 +987,7 @@ The spec defines events, not command names. This table maps the PRD's commands t
 | `wf evidence add` | `evidence.added` |
 | `wf outbox add / list / approve` | `outbox.drafted`; none; `outbox.approved` (H) |
 | `wf lesson add`, `wf correction add` | `lesson.added`, `correction.added` |
-| `wf board` | none; re-renders |
+| `wf board` | none, or `record.repaired` (§2.3 step 2); re-renders |
 | `wf reconcile`, `wf score`, `wf eval` | none, `score.written`, none |
 
 ### 11.1 Brief fields

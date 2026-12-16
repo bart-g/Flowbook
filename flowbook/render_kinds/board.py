@@ -1,6 +1,6 @@
 """`flowbook render board`: board.md from the records alone (spec §9.2)."""
 
-from .. import board
+from .. import board, ops
 from ..verbkit import run
 
 
@@ -11,6 +11,8 @@ def _board(c, a):
         return 0
     with rec.lock():
         rec.ensure_repo()
+        rec.clear_leftovers()
+        ops.settle(c)       # §2.3 step 2: this commits every task's files too
         board.write(rec)
         rec.commit("render: board.md")
     print(board.path(rec))
