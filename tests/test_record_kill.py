@@ -11,7 +11,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(__file__))
 
 import record_helpers as h  # noqa: E402
-from flowbook import events, ops  # noqa: E402
+from flowbook import events, invariants, ops  # noqa: E402
 
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "record_child.py")
 
@@ -133,6 +133,73 @@ class KillDuringRepair(unittest.TestCase):
             evs = h.read_events(p.root, "T1")
             self.assertIsNone(events.verify_chain(evs))
             self.assertEqual([e["type"] for e in evs][2:], ["record.repaired", "note.added"])
+
+
+def kill_at(case, proc, mark, point):
+    """Wait until the child stands at `point`, then SIGKILL it."""
+    deadline = time.time() + 30
+    while not os.path.exists(mark) and proc.poll() is None and time.time() < deadline:
+        time.sleep(0.02)
+    reached = os.path.exists(mark)
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGKILL)
+    _, err = proc.communicate()
+    case.assertTrue(reached, f"{point} not reached: {err.decode()}")
+    case.assertEqual(proc.returncode, -signal.SIGKILL)
+
+
+class KillThenOtherTask(unittest.TestCase):
+    """CRF (M1-18): T1's writer is killed at each point, and the next write goes to T2."""
+
+    def run_point(self, point):
+        with h.TempProject() as p:
+            m = h.ctx(p.root, p.cfg, h.MANAGER)
+            w = h.ctx(p.root, p.cfg, h.WORKER)
+            h.new_task(m, "T1", p.repos)
+            h.new_task(m, "T2", p.repos)
+            h.run_stage(p.root, p.cfg, "T1", w)
+            ops.stage_start(w, "T1")
+            h.write_stage_files(p.root, p.cfg, "T1", "plan", 1, {"PLAN.md": "plan"})
+            before = h.read_events(p.root, "T1")
+            proc, mark = spawn(os.path.dirname(p.root), {
+                "root": p.root, "cfg": p.cfg, "actor": h.WORKER, "op": "stage_done",
+                "task": "T1"}, fault=point)
+            kill_at(self, proc, mark, point)
+
+            ops.append(m, "T2", "note.added", {"kind": "note", "text": f"after {point}"})
+
+            rec = os.path.join(p.root, ".flowbook/records")
+            for task in ("T1", "T2"):
+                evs = h.read_events(p.root, task)
+                self.assertIsNone(events.verify_chain(evs))
+                self.assertTrue(batches_complete(evs))
+                with open(m.records.events_path(task), "rb") as f:
+                    self.assertEqual(m.records.committed(task), f.read())
+            self.assertEqual(h.git(rec, "status", "--porcelain").stdout, "")
+            for check in (invariants.check_c1, invariants.check_c2, invariants.check_c3,
+                          invariants.check_c5):
+                self.assertEqual([str(x) for x in check(p.root, p.cfg)], [])
+            evs = h.read_events(p.root, "T1")
+            self.assertEqual(evs[:len(before)], before)       # nothing fully written is lost
+            new = [e["type"] for e in evs[len(before):]]
+            self.assertEqual(h.read_events(p.root, "T2")[-1]["data"]["text"], f"after {point}")
+            if ops.load(m, "T1")["state"] == "running":       # T1 can go on
+                ops.stage_done(w, "T1")
+            self.assertEqual(ops.load(m, "T1")["state"], "gate")
+            return new
+
+    def test_every_point(self):
+        for point in KillMidWrite.POINTS:
+            with self.subTest(point=point):
+                new = self.run_point(point)
+                if point == "torn":
+                    self.assertEqual(new, ["record.repaired"])
+                elif point in ("locked", "copying"):
+                    self.assertEqual(new, [])
+                else:
+                    self.assertIn("stage.done", new)
+                    self.assertIn("gate.requested", new)
+                    self.assertNotIn("record.repaired", new)
 
 
 if __name__ == "__main__":

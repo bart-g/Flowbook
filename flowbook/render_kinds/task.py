@@ -19,6 +19,9 @@ def _task(c, a):
         return 0
     rec = c.records
     with rec.lock():    # read and write under the lock, so a newer write is never undone
+        rec.ensure_repo()
+        rec.clear_leftovers()
+        ops.settle(c)   # §2.3 step 2: this commits every task's files too
         text = _text(c, a.id)
         path = os.path.join(rec.task_dir(a.id), "task.md")
         rec.write_atomic(path, text.encode("utf-8"))
