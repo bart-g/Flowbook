@@ -633,12 +633,17 @@ def apply(st, ev, configs, env, batch=None):
         if str(d.get("n")) in st["questions"]:
             raise Refused(f"question {d.get('n')} exists already")
         st["questions"][str(d["n"])] = {"text": d.get("text"), "answered": False,
-                                        "answer": None, "relayed": False}
+                                        "answer": None, "relayed": False,
+                                        "options": d["options"]
+                                        if isinstance(d.get("options"), list) else [],
+                                        "recommendation": d.get("recommendation"),
+                                        "answered_ts": None}
     elif t == "question.answered":
         q = st["questions"].get(str(d.get("n")))
         if q is None or q["answered"]:
             raise Refused(f"question {d.get('n')} is not open")
-        q.update(answered=True, answer=d.get("answer"), relayed=bool(d.get("relayed")))
+        q.update(answered=True, answer=d.get("answer"), relayed=bool(d.get("relayed")),
+                 answered_ts=ev.get("ts"))
     elif t == "note.added":
         st["notes"].append({"kind": d.get("kind"), "text": d.get("text")})
     elif t == "correction.added":

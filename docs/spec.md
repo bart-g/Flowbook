@@ -1019,7 +1019,7 @@ The spec is written in events, so a later change to the verbs does not change it
 | `check` | the invariants in §10, plus `--live` for what `reconcile` does (§8.7) |
 | `task` | `new`, `show`, `status` (§8.8), `ship`, `round`, `close`, `cancel` (a request, from agents) |
 | `stage` | `start` (prints the brief, §11.1), `done` (requests the gate if active), `block`, `unblock`, `abort` |
-| `record` | `evidence`, `note`, `question`, `correction`, `lesson`, `raise`, `draft` (outbox) |
+| `record` | `evidence`, `note`, `question`, `answer` (relayed, manager only; decision M2-7), `correction`, `lesson`, `raise`, `draft` (outbox) |
 | `render` | `task`, `board`, `score`, `outbox` |
 | `eval` | `static`, `scenario` |
 | `sync` | push the records history when `records.remote` is set |

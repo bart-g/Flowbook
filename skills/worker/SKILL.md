@@ -97,15 +97,20 @@ again. If a gate follows this stage, the CLI requests it; you wait. You never an
 
 Stop and ask when an acceptance criterion is ambiguous, a decision needs something not in the
 worktree or the brief, or an action reaches outside what the brief's Authority section allows.
-Do not invent the answer. Block the stage, with the question and your recommendation in the
-reason:
+Do not invent the answer. Record the question with at least two options and the number of the
+one you recommend. The CLI prints the question's number; block the stage on it:
 
-    flowbook stage block <task> --reason "<reason>"
+    flowbook record question <task> "<question>" --option "<option>" --option "<option>" --recommend <k>
+    flowbook stage block <task> --reason "<reason>" --question <n>
 
-Then end your turn and wait. Unblock only when a message from the manager or the human answers
-you. Note the answer in your handoff and go on:
+Then end your turn and wait. The human answers, or the manager relays the human's words. When
+the answer is recorded, unblock and go on. The brief and `task show` show the answer:
 
-    flowbook stage unblock <task>
+    flowbook stage unblock <task> --answer-ref <n>
+
+Record a decision or a note that later stages need:
+
+    flowbook record note <task> "<text>" --kind decision
 
 If the task looks wrong or no longer needed, request a cancel; only the human cancels:
 
