@@ -9,7 +9,7 @@ a new request for each other active gate before the cursor (`machine.plan`)."""
 
 from .. import machine as M
 from .. import ops
-from ..humankit import action, gate_effects, pinned_cfg, refuse_without_verb
+from ..humankit import action, gate_effects, pinned_cfg, refuse_without_verb, template_effects
 
 
 def retype_data(ctx, st, env, to_flow, to_level):
@@ -20,9 +20,11 @@ def retype_data(ctx, st, env, to_flow, to_level):
 def bound(ctx, st, a):
     act = action(ctx, st, a, "task.retyped",
                  retype_data(ctx, st, ops._env(ctx, a.id, st), a.to_flow, a.level))
-    # Review R4-N1: show which gates the retype (and a new level) stops or starts applying.
-    act.effects = gate_effects(pinned_cfg(ctx, st), st["flow"], st["level"], ctx.config,
-                               a.to_flow, a.level or st["level"])
+    # Shown before confirming, as for a migrate: a changed brief template, and which gates the
+    # retype (and a new level) stops or starts applying (review R4-N1).
+    old = pinned_cfg(ctx, st)
+    act.effects = template_effects(old, ctx.config) + gate_effects(
+        old, st["flow"], st["level"], ctx.config, a.to_flow, a.level or st["level"])
     return act
 
 

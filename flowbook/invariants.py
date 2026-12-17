@@ -55,13 +55,16 @@ def verify_chain(path: Path, where: str):
     """C1 for one events.jsonl: chain, seq without gaps, known `v` and `type`."""
     problems = []
     prev = ZERO_HASH
-    with path.open("r", encoding="utf-8", errors="replace") as fh:   # a tail cut in a character
-        lines = fh.read().splitlines()
+    raw = path.read_bytes()
+    *lines, tail = raw.split(b"\n")      # spec 3.1: only "\n" ends a line (`str.splitlines` has more)
     for n, line in enumerate(lines, start=1):
         try:
             ev = json.loads(line)
-        except json.JSONDecodeError as exc:
+            same = isinstance(ev, dict) and canonical(ev) == line
+        except ValueError as exc:
             return problems + [Problem("C1.chain", where, f"line {n} is not JSON: {exc}")]
+        if not same:
+            return problems + [Problem("C1.chain", where, f"line {n} is not an event in canonical form")]
         seq = ev.get("seq")
         if seq != n or ev.get("prev") != prev or ev.get("hash") != event_hash(ev):
             return problems + [Problem("C1.chain", where, f"chain breaks at seq {seq if seq is not None else n} (line {n})")]
@@ -70,6 +73,15 @@ def verify_chain(path: Path, where: str):
         if ev.get("type") not in EVENT_TYPES:
             problems.append(Problem("C1.unknown_type", where, f"seq {n}: unknown type {ev.get('type')!r}", "warning"))
         prev = ev["hash"]
+    if tail:
+        try:
+            json.loads(tail)
+            fault = "has no line end"
+        except ValueError as exc:
+            fault = f"is not JSON: {exc}"
+        problems.append(Problem("C1.chain", where, f"line {len(lines) + 1} {fault}"))
+    elif R.Records.parse(raw)[1] != len(raw):
+        problems.append(Problem("C1.chain", where, "the last batch is not complete"))
     return problems
 
 
@@ -101,10 +113,12 @@ def _task_ids(project, cfg):
 
 
 def check_c2(project, cfg):
-    """Every committed version of each events.jsonl is a prefix of the file on disk (T06 S1)."""
+    """Every committed version of each events.jsonl is a prefix of the file on disk (T06 S1). The
+    tasks come from the history too: a deleted record is not on disk."""
     rec = _records(project, cfg)
     return [Problem("C2.history", f"tasks/{task}", msg)
-            for task in _task_ids(project, cfg) for msg in rec.history_check(task)]
+            for task in sorted({*_task_ids(project, cfg), *rec.tasks_in_history()})
+            for msg in rec.history_check(task)]
 
 
 def _fold(rec, task):
@@ -156,7 +170,7 @@ def check_c5(project, cfg):
         want = taskmd.render(e.st, e.cfg).encode("utf-8")
         path = Path(rec.task_dir(task)) / "task.md"
         if not path.is_file() or path.read_bytes() != want:
-            behind = rec.uncommitted() if behind is None else behind
+            behind = rec.unsettled() if behind is None else behind
             problems.append(Problem("C5.task_md", f"tasks/{task}/task.md",
                                     "differs from a fresh render (edited by hand, or not "
                                     "rendered); run `flowbook render task " + task + "`"
@@ -167,8 +181,9 @@ def check_c5(project, cfg):
         if not path.is_file() or path.read_bytes() != board.render(entries).encode("utf-8"):
             problems.append(Problem("C5.board", "board.md",
                                     "differs from a fresh render (edited by hand, or not "
-                                    "rendered); run `flowbook render board` "
-                                    f"({REPAIRABLE})"))
+                                    "rendered); run `flowbook render board`"
+                                    # no hint beside a task that the next write does not fix
+                                    + ("" if rec.damaged() else f" ({REPAIRABLE})")))
     return problems
 
 
@@ -266,10 +281,47 @@ def check_c10(project, cfg):
     records = records_dir(Path(project), cfg)
     if not (records / ".git").exists():
         return []
-    out = _git(records, "status", "--porcelain")
+    rec = _records(project, cfg)
+    problems = [Problem("C10.layout", str(records), f"the records repo cannot make a true commit: {msg}")
+                for msg in rec.layout_faults()]
+    out = rec._git("status", "--porcelain")
     if out.returncode == 0 and out.stdout.strip():
-        return [Problem("C10.uncommitted", str(records), "records have uncommitted changes", "warning")]
-    return []
+        problems.append(Problem("C10.uncommitted", str(records), "records have uncommitted changes", "warning"))
+    problems += _head_vs_disk(rec, project, cfg)
+    hidden = rec.ignored()
+    if hidden:
+        problems.append(Problem("C10.ignored", str(records),
+                                "git ignores " + ", ".join(hidden[:5])
+                                + (f" and {len(hidden) - 5} more" if len(hidden) > 5 else "")
+                                + "; the next write commits it anyway", "warning"))
+    return problems
+
+
+def _head_vs_disk(rec, project, cfg):
+    """Each task's log in HEAD, read with plumbing, against the disk: the disk is HEAD, or HEAD
+    plus lines not committed yet (a warning; the next write commits them). Anything else is an
+    error. This does not trust `git status`, which a filter or a flag can fool."""
+    head = rec.head_entries()
+    problems = []
+    for task in _task_ids(project, cfg):
+        path = f"tasks/{task}/events.jsonl"
+        _, oid = head.get(path, ("", ""))
+        try:
+            disk = rec.raw(task) or b""
+        except R.RecordError:
+            continue        # C2 reports it
+        if oid and R._blob_id(disk, len(oid)) == oid:
+            continue
+        committed = rec.committed(task) if oid else b""
+        if not disk.startswith(committed):
+            problems.append(Problem("C10.head", path, "differs from the last records commit, and "
+                                    "not only by new lines at the end"))
+            continue
+        rest = disk[len(committed):]
+        n = rest.count(b"\n") + (0 if rest.endswith(b"\n") else 1)
+        problems.append(Problem("C10.uncommitted", path, f"{n} event line(s) are not in the records "
+                                "history yet; the next write commits them", "warning"))
+    return problems
 
 
 # ---------------------------------------------------------------- C11
@@ -281,11 +333,13 @@ def check_c11(project, cfg):
     snapdir = records_dir(Path(project), cfg) / "config"
     pinned = set()
     for events in _event_files(project, cfg):
-        for line in events.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in events.read_bytes().split(b"\n"):
             try:
                 ev = json.loads(line)
-            except json.JSONDecodeError:
+            except ValueError:
                 continue  # C1 reports it
+            if not isinstance(ev, dict):
+                continue
             data = ev.get("data") or {}
             if ev.get("type") == "task.created" and "config_version" in data:
                 pinned.add(data["config_version"])
@@ -297,8 +351,8 @@ def check_c11(project, cfg):
             problems.append(Problem("C11.missing", str(snap), f"no snapshot for config version {version}"))
             continue
         try:
-            actual = hashlib.sha256(canonical(json.loads(snap.read_text(encoding="utf-8")))).hexdigest()
-        except json.JSONDecodeError:
+            actual = hashlib.sha256(canonical(json.loads(snap.read_bytes()))).hexdigest()
+        except (ValueError, OSError):       # not JSON, not text, or not readable
             actual = None
         if actual != version:
             problems.append(Problem("C11.mismatch", str(snap), "snapshot does not hash to its version"))
@@ -381,7 +435,7 @@ def records_dir(project: Path, cfg) -> Path:
 
 def _event_files(project, cfg):
     tasks = records_dir(Path(project), cfg) / "tasks"
-    return sorted(tasks.glob("*/events.jsonl")) if tasks.is_dir() else []
+    return sorted(p for p in tasks.glob("*/events.jsonl") if p.is_file()) if tasks.is_dir() else []
 
 
 def _git(cwd, *args):

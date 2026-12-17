@@ -81,7 +81,8 @@ class C6(unittest.TestCase):
         """Review finding 4: C6 never hashes a file outside the task folder."""
         self.some_evidence()
         outside = os.path.join(self.root, "app.py")
-        sha = h.sha256_text(open(outside).read())
+        with open(outside) as f:
+            sha = h.sha256_text(f.read())
         for path in (outside, "../../../app.py"):
             self.add_event({"stage": "plan", "attempt": 1, "path": path, "sha256": sha})
         probs = evidence.verify_records(self.rec)

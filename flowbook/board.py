@@ -2,7 +2,8 @@
 
 `render` is pure: it reads the folded state and the pinned config snapshot of each task, and
 nothing else (no clock, no environment, no live config). The same records give the same bytes.
-`load` reads the records without writing; `write` puts the result in place atomically.
+`load` reads the records without writing. It takes the task ids from the disk and from the last
+records commit, so a deleted task stays on the board as `missing`; `write` puts the result in place atomically.
 """
 
 import os
@@ -18,8 +19,9 @@ COLUMNS = ("ID", "Title", "Flow", "State", "Stage", "Level", "Pending gate", "Wo
            "Last event time")
 WAITING, ACTIVE, SHIPPED, CLOSED = range(4)
 
-# One task on the board. `st` is None when the record cannot be read; `error` then says why.
-Entry = namedtuple("Entry", "task st cfg cancel_open error", defaults=(None,))
+# One task on the board. `st` is None when the record cannot be read; `error` then says why, and
+# `missing` is True when the log is gone from disk.
+Entry = namedtuple("Entry", "task st cfg cancel_open error missing", defaults=(None, False))
 
 
 def cancel_open(evs):
@@ -51,7 +53,8 @@ def section_of(e):
 def _row(e):
     st = e.st
     if st is None:
-        cells = [e.task, "-", "-", "unreadable", "-", "-", "-", "-", "-", "-"]
+        cells = [e.task, "-", "-", "missing" if e.missing else "unreadable",
+                 "-", "-", "-", "-", "-", "-"]
         return "| " + " | ".join(_cell(c) for c in cells) + " |"
     flow = M.flow_def(e.cfg, st["flow"])
     gates = M.gates_of(flow)
@@ -90,10 +93,11 @@ def render(entries):
 
 
 def task_ids(records):
+    """The tasks on disk, and those of the last commit: a deleted task must not leave the board."""
     d = os.path.join(records.path, "tasks")
-    if not os.path.isdir(d):
-        return []
-    return sorted(t for t in os.listdir(d) if os.path.isfile(records.events_path(t)))
+    disk = os.listdir(d) if os.path.isdir(d) else []
+    return sorted({*(t for t in disk if os.path.isfile(records.events_path(t))),
+                   *records.tasks_in_head()})
 
 
 def entry(records, task):
@@ -105,7 +109,8 @@ def entry(records, task):
         st = M.fold(evs, records.load_snapshot)
         return Entry(task, st, records.load_snapshot(st["config_version"]), cancel_open(evs))
     except (R.RecordError, M.Refused, ValueError) as e:
-        return Entry(task, None, None, False, str(e))
+        return Entry(task, None, None, False, str(e),
+                     not os.path.lexists(records.events_path(task)))
 
 
 def load(records):

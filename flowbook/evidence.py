@@ -65,5 +65,6 @@ def verify_records(records_path):
         return []
     problems = []
     for events in sorted(tasks.glob("*/events.jsonl")):
-        problems += verify_task(events.parent)
+        if events.is_file():        # anything else in its place: C2 reports it
+            problems += verify_task(events.parent)
     return problems
