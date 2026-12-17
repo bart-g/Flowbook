@@ -3,7 +3,7 @@
 after a done stage are requested."""
 
 from .. import machine as M
-from ..humankit import action, gate_effects, kind, pinned_cfg
+from ..humankit import action, gate_effects, kind, pinned_cfg, template_effects
 from ..machine import Refused
 
 
@@ -28,8 +28,7 @@ def effects(old_cfg, new_cfg, st):
     if level is not None and M.level_names(new_cfg) is None:
         out.append(f"removes level {level} (the live config has no levels)")
         level = None
-    if M.template_changed(old_cfg, new_cfg):
-        out.append("changes the brief template (later briefs of this task use the live one)")
+    out += template_effects(old_cfg, new_cfg)
     return out + gate_effects(old_cfg, st["flow"], st["level"], new_cfg, st["flow"], level)
 
 

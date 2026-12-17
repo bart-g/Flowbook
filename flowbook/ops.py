@@ -85,16 +85,25 @@ def _snapshots(ctx):
 
 def load(ctx, task):
     """The folded state, read only (no lock, a torn tail ignored)."""
-    _check_id(task)
+    _check_id(task, ctx.records)
     evs = ctx.records.read(task)
     st = M.fold(evs, _snapshots(ctx)) if evs else M.initial(task)
     st["task"] = task
     return st
 
 
-def _check_id(task):
+def _check_id(task, rec=None):
+    """A well-formed id that matches the task folder's name exactly. The folder names are listed
+    because a file system may ignore case: `t1` would then open the files of T1."""
     if not isinstance(task, str) or not M.TASK_ID.match(task):
         raise Refused(f"bad task id {task!r}")
+    d = os.path.join(rec.path, "tasks") if rec is not None else None
+    names = os.listdir(d) if d and os.path.isdir(d) else []
+    if task not in names:
+        near = sorted(n for n in names if n.lower() == task.lower())
+        if near:
+            raise Refused(f"there is no task {task}; did you mean {near[0]}? Task ids must match "
+                          "in case; nothing written")
 
 
 def _seal_batch(task, prior, batch, ts):
@@ -131,7 +140,13 @@ def _write(ctx, task, prior, batch, st_before):
                      taskmd.render(st, rec.load_snapshot(st["config_version"])).encode("utf-8"),
                      point="rendered")
     board.write(rec)
-    rec.commit(f"{task}: " + ", ".join(e["type"] for e in sealed))
+    types = ", ".join(e["type"] for e in sealed)
+    try:
+        rec.commit(f"{task}: {types}", paths=[f"tasks/{task}/events.jsonl"])
+    except R.NotCommitted as e:
+        raise R.NotCommitted(f"{task}: {types} IS recorded in events.jsonl but NOT committed to the "
+                             f"records history ({e}). Do not run the command again: the event "
+                             "would be written twice. Run `flowbook check`.") from None
     return sealed
 
 
@@ -151,23 +166,25 @@ def _render_task(rec, task, evs):
 def settle(ctx, own=None, own_repaired=None):
     """§2.3 step 2 for every task but `own`, under the lock and before anything is committed:
     finish what a killed writer left, so that a commit never holds half a batch. A task with any
-    other fault is left as it is and its events file stays out of the commit, with a warning; it
-    does not stop the command, because the command does not write that task.
+    other fault (also a deleted or shortened log) is left as it is and its folder stays out of the
+    commit, with a warning; it does not stop the command, because the command does not write that
+    task. A missing task.md is rendered again.
     `own` is the task being written, already repaired by the caller; `own_repaired` holds its
     events if that repair dropped something. All repairs go into one commit that names them."""
     rec = ctx.records
     rec.held = []
-    done = []
+    done, logs = [], []
     if own_repaired:
+        logs.append(f"tasks/{own}/events.jsonl")
         _render_task(rec, own, own_repaired)
         done.append(f"{own}: record.repaired")
-    for task in rec.uncommitted():
+    for task in rec.unsettled():
         if task == own:
             continue
         try:
             evs, dropped = rec.repair(task, ctx.clock())
         except R.RecordError as e:
-            rec.held.append(f"tasks/{task}/events.jsonl")
+            rec.held.append(f"tasks/{task}")
             print(f"flowbook: warning: task {task} is damaged and was left out of the commit: "
                   f"{str(e).removeprefix(f'task {task}: ')}; run `flowbook check` for the detail",
                   file=sys.stderr)
@@ -175,6 +192,7 @@ def settle(ctx, own=None, own_repaired=None):
         if dropped:
             done.append(f"{task}: " + ("record.repaired" if evs else
                                        "unfinished first write dropped"))
+            logs.append(f"tasks/{task}/events.jsonl")
             R.fault("repaired")
         try:
             if evs and _render_task(rec, task, evs):
@@ -183,7 +201,8 @@ def settle(ctx, own=None, own_repaired=None):
             pass    # the log is whole but does not fold: `wf check` C3 reports it
     if done:
         board.write(rec)
-        rec.commit("; ".join(done))
+        rec.commit("; ".join(done), paths=[p for p in logs if os.path.exists(
+            os.path.join(rec.path, p))])
 
 
 SNAPSHOT_TYPES = ("task.created", "task.config_migrated", "task.retyped")
@@ -220,7 +239,7 @@ def _finish_batch(ctx, task, st, prior, primaries, batch, env, msgs):
 
 
 def _transact_locked(ctx, task, build, files_fn, creating, msgs):
-    _check_id(task)
+    _check_id(task, ctx.records)
     rec = ctx.records
     with rec.lock():
         R.fault("locked")

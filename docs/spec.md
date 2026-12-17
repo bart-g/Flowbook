@@ -145,7 +145,8 @@ so there is exactly one writer at any time, across all tasks and all sessions.
    the command with an error; the CLI never repairs a broken chain silently.
    Then, because step 8 commits every task, do the same for every other task whose `events.jsonl`
    is not as last committed, and re-render its `task.md` if it is behind. Another fault in such a
-   task does not stop the command: its `events.jsonl` is left as it is and out of the commit.
+   task does not stop the command: its folder is left as it is and out of the commit.
+   A committed `events.jsonl` that was deleted, emptied or shortened is such a fault.
 3. **Fold.** Compute the current state by applying all events to the state machine (§8).
 4. **Validate.** Check that the new event is legal in that state, that its actor may write it, and
    that human-only events came through a human channel (§7). Refuse with a named reason otherwise.
@@ -860,7 +861,8 @@ Human-only. Allowed in `ready` or `gate`; a running or blocked attempt is aborte
 4. Keeps the level if the new flow supports it; otherwise the human must give one in the same
    command (`to_level`). `to_level` may also be given by choice and may be lower or higher. The
    batch then holds a `level.raised` or `level.lowered` event (human channel, reason `retyped`), so
-   scorecards see the change like any other.
+   scorecards see the change like any other. A retype that gives a level to a task that had none
+   sets it inside `task.retyped`, with no `level.raised` or `level.lowered` event.
 
 ### 8.6 Lifecycle: shipped, follow-up rounds, reopen
 
@@ -949,7 +951,9 @@ first, then task id. The same records always give the same bytes.
 ### 9.3 Render check
 
 Rendering is a pure function of the events and each task's pinned config snapshot (§2.1): no
-clock, no environment, no live config. Folding and `wf check` C3 use the same snapshot, so a later
+clock, no environment, no live config. The board also lists, as `missing`, each task named in
+the last records commit whose `events.jsonl` was deleted.
+Folding and `wf check` C3 use the same snapshot, so a later
 config change never changes how an old task reads. `wf check`
 renders every task and the board in memory, compares with the files, and reports each difference.
 

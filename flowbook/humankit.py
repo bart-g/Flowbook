@@ -69,6 +69,13 @@ def gate_effects(old_cfg, old_flow, old_level, new_cfg, new_flow, new_level):
             f"gates that start applying: {', '.join(sorted(new - old)) or 'none'}"]
 
 
+def template_effects(old_cfg, new_cfg):
+    """The preview line of a migrate or retype that changes the task's brief template."""
+    if M.template_changed(old_cfg, new_cfg):
+        return ["changes the brief template (later briefs of this task use the live one)"]
+    return []
+
+
 def gate_name(st, given):
     pending = sorted(st["pending"])
     if given:

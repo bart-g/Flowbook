@@ -87,8 +87,8 @@ class FinalGate(hh.Base):
             self.go(files)
         self.go(checks={"tests": "pass"})                         # test
         self.go({"change.md": "c"})                               # confirm -> gate ship (MR)
-        self.assertIn("GATE MR", open(os.path.join(
-            self.root, ".flowbook/records/tasks/T1/task.md")).read())
+        with open(os.path.join(self.root, ".flowbook/records/tasks/T1/task.md")) as f:
+            self.assertIn("GATE MR", f.read())
         code, _, err = self.human("approve", "T1")
         self.assertEqual(code, 0, err)
         self.assertIn("MR", self.term.text())
