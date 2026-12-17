@@ -32,6 +32,11 @@ PLACEHOLDERS = {
     "check": "tests",
     "result": "pass",
     "reason": "because",
+    "question": "which",
+    "option": "this",
+    "k": "1",
+    "n": "1",
+    "text": "kept",
 }
 
 # Names the core must never use (AC 4). Lower case; matched as whole words.
@@ -92,6 +97,7 @@ class Commands(unittest.TestCase):
         named = {" ".join(shlex.split(fill(c))[1:3]) for c in commands(read_skill())}
         for needed in ("stage start", "stage done", "stage block", "stage unblock",
                        "record evidence", "record draft", "record raise",
+                       "record question", "record note",
                        "task show", "task status", "task cancel"):
             self.assertIn(needed, named)
 

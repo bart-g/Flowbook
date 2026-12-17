@@ -6,12 +6,29 @@ latest stamp recorded in the events, because a render never computes a live stam
 
 from . import machine as M
 from . import stamp as S
+from .showtext import show
 
 HEADER = "<!-- rendered by flowbook from events.jsonl; do not edit -->"
 
 
 def _cell(v):
-    return str(v).replace("|", "\\|").replace("\n", " ")
+    return show(v).replace("|", "\\|")
+
+
+def _question(n, q):
+    """One Questions line. A question with options (T17) lists them, marks the recommended one
+    and gives the answer's time. One without options keeps the older line format. Text goes
+    through `show`, so the line stays one line."""
+    relayed = " (relayed)" if q["relayed"] else ""
+    options = q.get("options") or []
+    if not options:
+        return f"- Q{n}: {show(q['text'])} — " + (f"answered: {show(q['answer'])}{relayed}"
+                                                   if q["answered"] else "open")
+    listed = "; ".join(f"{i}. {show(o)}" + (" (recommended)" if o == q.get("recommendation")
+                                             else "") for i, o in enumerate(options, 1))
+    state = f"answered {q.get('answered_ts')}: {show(q['answer'])}{relayed}" if q["answered"] \
+        else "open"
+    return f"- Q{n}: {show(q['text'])} — options: {listed} — {state}"
 
 
 def render(st, cfg):
@@ -71,24 +88,22 @@ def render(st, cfg):
         out.extend(["", f"## {title}", ""])
         out.extend(lines or ["-"])
 
-    section("Goal", [st["goal"] or "-"])
-    section("Acceptance criteria", [f"{i}. {c}" for i, c in enumerate(st["criteria"], 1)])
-    section("Output", [st["output"] or "-"])
-    section("Done so far", [f"- {h['stage']} {h['attempt']}: {h['done']}" for h in st["handoffs"]
-                            if h.get("done")])
+    section("Goal", [show(st["goal"] or "-")])
+    section("Acceptance criteria", [f"{i}. {show(c)}" for i, c in enumerate(st["criteria"], 1)])
+    section("Output", [show(st["output"] or "-")])
+    section("Done so far", [f"- {h['stage']} {h['attempt']}: {show(h['done'])}"
+                            for h in st["handoffs"] if h.get("done")])
     if st["pending"]:
         nxt = [f"Waiting on gate {', '.join(sorted(st['pending']))}."]
     elif any(not q["answered"] for q in st["questions"].values()):
         nxt = ["Waiting on an answer to an open question."]
     elif st["handoffs"]:
-        nxt = [st["handoffs"][-1].get("next") or "-"]
+        nxt = [show(st["handoffs"][-1].get("next") or "-")]
     else:
         nxt = []
     section("Next", nxt)
-    section("Questions", [f"- Q{n}: {q['text']} — " + (f"answered: {q['answer']}"
-                                                        + (" (relayed)" if q["relayed"] else "")
-                                                        if q["answered"] else "open")
-                          for n, q in sorted(st["questions"].items(), key=lambda kv: int(kv[0]))])
+    section("Questions", [_question(n, q) for n, q in
+                          sorted(st["questions"].items(), key=lambda kv: int(kv[0]))])
     ev_lines = ["| Path | Check | Result | Stamp |", "|---|---|---|---|"]
     for e in st["evidence"]:
         if e["superseded"]:
@@ -97,13 +112,14 @@ def render(st, cfg):
             fresh = "fresh" if e["stamp"] == st["last_stamp"] else "stale"
         else:
             fresh = S.short(e["stamp"])
-        ev_lines.append(f"| {_cell(e['path'])} | {e.get('check') or '-'} | "
-                        f"{e.get('result') or '-'} | {fresh} |")
+        ev_lines.append(f"| {_cell(e['path'])} | {_cell(e.get('check') or '-')} | "
+                        f"{_cell(e.get('result') or '-')} | {fresh} |")
     section("Evidence", ev_lines if st["evidence"] else [])
-    section("Outbox", [f"- {n}: {o['target']} — {o['state']}" for n, o in
+    section("Outbox", [f"- {n}: {show(o['target'])} — {o['state']}" for n, o in
                        sorted(st["outbox"].items(), key=lambda kv: int(kv[0]))])
-    section("Notes and decisions", [f"- {n['kind']}: {n['text']}" for n in st["notes"]])
-    section("Corrections", [f"- {c.get('date')}: {c.get('did')} -> {c.get('wanted')}"
-                            for c in st["corrections"]])
-    section("Lessons", [f"- {x.get('text')}" for x in st["lessons"]])
+    section("Notes and decisions", [f"- {show(n['kind'])}: {show(n['text'])}"
+                                    for n in st["notes"]])
+    section("Corrections", [f"- {show(c.get('date'))}: {show(c.get('did'))} -> "
+                            f"{show(c.get('wanted'))}" for c in st["corrections"]])
+    section("Lessons", [f"- {show(x.get('text'))}" for x in st["lessons"]])
     return "\n".join(out) + "\n"

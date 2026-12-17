@@ -18,6 +18,7 @@ from . import config as C
 from . import machine as M
 from . import ops
 from .project import ProjectError
+from .showtext import show
 
 Refused = M.Refused
 
@@ -173,8 +174,8 @@ def _previous(st, cfg):
     return (f"From {h['stage']} attempt {h['attempt']}. Full file: "
             f"tasks/{st['task']}/evidence/{h['stage']}-{h['attempt']}/handoff.md in the records "
             f"folder ({records}, in the main checkout).\n\n"
-            f"Done: {h.get('done') or '-'}\n"
-            f"Next: {h.get('next') or '-'}")
+            f"Done: {show(h.get('done') or '-')}\n"
+            f"Next: {show(h.get('next') or '-')}")
 
 
 def fields(st, cfg):
@@ -191,26 +192,29 @@ def fields(st, cfg):
     home = st["repos"][0]["worktree"]
     staging = (cfg.get("records") or {}).get("staging", C.DEFAULTS["records"]["staging"])
     auth = dict(C.DEFAULTS["authority"], **(cfg.get("authority") or {}))
-    repos = [f"- {r['id']}{' (home repo)' if i == 0 else ''}: branch {r['branch']}, "
-             f"worktree {r['worktree']}" for i, r in enumerate(st["repos"])]
-    answers = [f"- Q{n}: {q['text']} — {q['answer']}"
-               + (" (relayed by the manager)" if q.get("relayed") else "")
+    repos = [f"- {show(r['id'])}{' (home repo)' if i == 0 else ''}: branch {show(r['branch'])}, "
+             f"worktree {show(r['worktree'])}" for i, r in enumerate(st["repos"])]
+    # A relayed answer carries its mark before the answer text, so no text can cut it off.
+    answers = [f"- Q{n}: {show(q['text'])} — "
+               + ("relayed by the manager (not proof): " if q.get("relayed") else "")
+               + show(q["answer"])
                for n, q in sorted(st["questions"].items(), key=lambda kv: int(kv[0]))
                if q["answered"]]
-    corrections = [f"- {c.get('date')}: {c.get('did')} -> {c.get('wanted')}"
+    corrections = [f"- {show(c.get('date'))}: {show(c.get('did'))} -> {show(c.get('wanted'))}"
                    for c in st["corrections"]]
     return {
-        "task": f"{st['task']} — {st['title']}",
+        "task": f"{st['task']} — {show(st['title'])}",
         "stage": f"{st['flow']} · {sid} (stage {ids.index(sid) + 1} of {len(ids)})",
         "attempt": str(run["attempt"]),
         "round": str(run.get("round", st["round"])),
         "level": f"{st['level'] or 'none'} · active gates: "
                  f"{_gates(cfg, flow, st['level'], sid)}",
-        "goal": st["goal"] or "-",
-        "criteria": _lines([f"{i}. {c}" for i, c in enumerate(st["criteria"], 1)], "None given."),
-        "output": st["output"] or "-",
+        "goal": show(st["goal"] or "-"),
+        "criteria": _lines([f"{i}. {show(c)}" for i, c in enumerate(st["criteria"], 1)],
+                           "None given."),
+        "output": show(st["output"] or "-"),
         "repos": "\n".join(repos),
-        "staging": os.path.join(home, staging, st["task"], f"{sid}-{run['attempt']}") + "/",
+        "staging": show(os.path.join(home, staging, st["task"], f"{sid}-{run['attempt']}") + "/"),
         "skill": f"{sdef['skill']}, found under .flowbook/ in the main checkout, else in the "
                  f"flowbook package. A project file .flowbook/skills/{sid}/SKILL.md wins over it.",
         "contract": _contract(sdef),

@@ -218,8 +218,8 @@ class Variants(unittest.TestCase):
     def test_relayed_answer_is_marked(self):
         st, cfg = fx.state()
         st["questions"]["1"]["relayed"] = True
-        self.assertRegex(brief.render(st, cfg), r"(?m)^- Q1: .* — Yes, keep it\. \(relayed by "
-                                                r"the manager\)$")
+        self.assertRegex(brief.render(st, cfg), r"(?m)^- Q1: .* — relayed by the manager "
+                                                r"\(not proof\): Yes, keep it\.$")
 
     def test_refused_when_no_attempt_runs(self):
         st, cfg = fx.state()
