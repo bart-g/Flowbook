@@ -29,6 +29,10 @@ Code and tests in the home repo.
 Write your stage files, `handoff.md` and outbox drafts here. Never edit the records folder: only
 `flowbook` writes there.
 
+Paths: `flowbook record evidence` reads its file path from this folder. `flowbook record draft`
+reads its path from the task's staging folder, one level up, so the path starts with this
+folder's own name, for example `<stage>-<attempt>/comment.md`.
+
 ## Stage skill
 
 skills/plan/SKILL.md, found under .flowbook/ in the main checkout, else in the flowbook package. A project file .flowbook/skills/plan/SKILL.md wins over it.
@@ -77,8 +81,8 @@ Next: Finish the test part of the plan.
 
 ## Report format
 
-End every turn with this report, one line each:
+End every turn with this report:
 
-    Status: <working, waiting, blocked or done>
-    Done: <what changed, with file paths>
-    Next: <the next step, or the question>
+    STATUS: <working, waiting, blocked or done>
+    DONE: <what changed, three lines or fewer, with file paths>
+    NEXT: <the next step, or the question>

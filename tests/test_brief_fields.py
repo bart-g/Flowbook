@@ -134,7 +134,7 @@ class SpecElevenOne(FieldTest):
             r"^- 2026-12-01: Wrote to the records -> Write only to the staging folder$"))
 
     def test_18_report_format(self):
-        self.check_field("report", has(r"^    Status: .+\n    Done: .+\n    Next: .+$"))
+        self.check_field("report", has(r"^    STATUS: .+\n    DONE: .+\n    NEXT: .+$"))
 
 
 class SpecFive(FieldTest):
