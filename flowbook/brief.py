@@ -39,10 +39,10 @@ AUTHORITY_MEANING = {
     "agent": "you may do it.",
 }
 
-REPORT = ("End every turn with this report, one line each:\n\n"
-          "    Status: <working, waiting, blocked or done>\n"
-          "    Done: <what changed, with file paths>\n"
-          "    Next: <the next step, or the question>")
+REPORT = ("End every turn with this report:\n\n"
+          "    STATUS: <working, waiting, blocked or done>\n"
+          "    DONE: <what changed, three lines or fewer, with file paths>\n"
+          "    NEXT: <the next step, or the question>")
 
 
 class BriefError(ProjectError):
