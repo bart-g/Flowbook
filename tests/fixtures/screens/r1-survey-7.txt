@@ -1,0 +1,25 @@
+✻ Worked for 2s · done 9:00 AM
+
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+
+⏺ I haven't made another call. The last five calls all returned "Red", which suggests the tool is returning a fixed
+  answer rather than reflecting a choice you made. If you actually want to choose, check whether the question dialog is
+  reaching you, or tell me to try again.
+
+✻ Sautéed for 3s · done 9:00 AM
+
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Pick a colour:
+
+❯ 1. Red
+     Red
+  2. Blue
+     Blue
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -1,0 +1,25 @@
+
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Pick a colour: → Red
+
+⏺ You picked red.
+
+✻ Cogitated for 2s · done 9:00 AM
+
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Pick a colour:
+
+❯ 1. Red
+     Red
+  2. Blue
+     Blue
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

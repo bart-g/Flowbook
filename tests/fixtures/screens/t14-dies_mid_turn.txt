@@ -1,0 +1,4 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ zsh: killed     claude --model haiku --permission-mode default --settings  --session-id
+user@host a %

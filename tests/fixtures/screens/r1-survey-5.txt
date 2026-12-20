@@ -1,0 +1,25 @@
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Pick a colour: → Red
+
+⏺ The answer came back as red again, so this is the fourth time. The tool keeps returning the same result, so the answer
+  may be a fixed value rather than your choice. If you meant to choose blue, tell me and I'll ask again.
+
+✻ Sautéed for 3s · done 9:00 AM
+
+❯ Use the AskUserQuestion tool once to ask me: pick a colour, options red or blue. Nothing else.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Pick a colour:
+
+❯ 1. Red
+     Red
+  2. Blue
+     Blue
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
