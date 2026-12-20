@@ -10,7 +10,8 @@ A live worker is wrong only on a closed task (§8.6: the manager stops it after 
 in every open state it may wait for its next stage, since sessions continue by default (§5).
 
 Exit codes: 0 all checked and clean (warnings allowed), 1 a mismatch, 2 could not check,
-3 no mismatch but some checks were skipped.
+3 no mismatch, but a check that should have run could not be done (SKIP). Without `--events` the two
+release checks were not asked for: one NOTE line, no effect on the exit code.
 """
 
 from __future__ import annotations
@@ -256,8 +257,7 @@ def reconcile(tasks, view, gits):
         if isinstance(trees, str):
             skip("worktree_no_task", repo, f"`git worktree list` failed: {trees}")
     if released is None:
-        for code in ("released_running", "reused_pane"):
-            skip(code, "live", "no events file given (--events)")
+        lines.append("NOTE live.released_running, live.reused_pane: not checked: no --events file")
     elif untimed:
         skip("released_running", "live", f"{untimed} release event(s) have no time, so they cannot "
              "be compared with the start of the attempt")

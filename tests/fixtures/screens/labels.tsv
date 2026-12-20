@@ -1,0 +1,77 @@
+file	label	source
+r1-perm-1.txt	permission	blocked-perm.tsv trial 1
+r1-perm-10.txt	idle	blocked-perm.tsv trial 10
+r1-perm-11.txt	permission	blocked-perm.tsv trial 11
+r1-perm-12.txt	permission	blocked-perm.tsv trial 12
+r1-perm-13.txt	permission	blocked-perm.tsv trial 13
+r1-perm-14.txt	permission	blocked-perm.tsv trial 14
+r1-perm-15.txt	permission	blocked-perm.tsv trial 15
+r1-perm-16.txt	permission	blocked-perm.tsv trial 16
+r1-perm-17.txt	permission	blocked-perm.tsv trial 17
+r1-perm-18.txt	permission	blocked-perm.tsv trial 18
+r1-perm-19.txt	permission	blocked-perm.tsv trial 19
+r1-perm-2.txt	permission	blocked-perm.tsv trial 2
+r1-perm-20.txt	permission	blocked-perm.tsv trial 20
+r1-perm-3.txt	permission	blocked-perm.tsv trial 3
+r1-perm-4.txt	permission	blocked-perm.tsv trial 4
+r1-perm-5.txt	idle	blocked-perm.tsv trial 5
+r1-perm-6.txt	permission	blocked-perm.tsv trial 6
+r1-perm-7.txt	idle	blocked-perm.tsv trial 7
+r1-perm-8.txt	permission	blocked-perm.tsv trial 8
+r1-perm-9.txt	idle	blocked-perm.tsv trial 9
+r1-survey-1.txt	survey	blocked-survey.tsv trial 1
+r1-survey-10.txt	idle	blocked-survey.tsv trial 10
+r1-survey-11.txt	survey	blocked-survey.tsv trial 11
+r1-survey-12.txt	survey	blocked-survey.tsv trial 12
+r1-survey-13.txt	survey	blocked-survey.tsv trial 13
+r1-survey-14.txt	survey	blocked-survey.tsv trial 14
+r1-survey-15.txt	survey	blocked-survey.tsv trial 15
+r1-survey-16.txt	survey	blocked-survey.tsv trial 16
+r1-survey-2.txt	survey	blocked-survey.tsv trial 2
+r1-survey-3.txt	survey	blocked-survey.tsv trial 3
+r1-survey-4.txt	survey	blocked-survey.tsv trial 4
+r1-survey-5.txt	survey	blocked-survey.tsv trial 5
+r1-survey-6.txt	idle	blocked-survey.tsv trial 6
+r1-survey-7.txt	survey	blocked-survey.tsv trial 7
+r1-survey-8.txt	idle	blocked-survey.tsv trial 8
+r1-survey-9.txt	idle	blocked-survey.tsv trial 9
+r2-bg-46.txt	background	T02 long tool calls / dialog refusal
+r2-bg-9.txt	background	T02 long tool calls / dialog refusal
+r2-bg-91.txt	background	T02 long tool calls / dialog refusal
+r2-bg-end.txt	idle	T02 long tool calls / dialog refusal
+r2-crash-cleared-1.txt	permission	trial-crash-cleared.tsv trial 1
+r2-crash-cleared-2.txt	permission	trial-crash-cleared.tsv trial 2
+r2-crash-cleared-3.txt	permission	trial-crash-cleared.tsv trial 3
+r2-fresh-1.txt	permission	trial-fresh.tsv trial 1
+r2-fresh-2.txt	permission	trial-fresh.tsv trial 2
+r2-fresh-3.txt	permission	trial-fresh.tsv trial 3
+r2-fresh-4.txt	permission	trial-fresh.tsv trial 4
+r2-fresh-5.txt	permission	trial-fresh.tsv trial 5
+r2-pwb-after.txt	permission	T02 long tool calls / dialog refusal
+r2-pwb-before.txt	permission	T02 long tool calls / dialog refusal
+r2-quiet-46.txt	working	T02 long tool calls / dialog refusal
+r2-quiet-9.txt	working	T02 long tool calls / dialog refusal
+r2-quiet-92.txt	working	T02 long tool calls / dialog refusal
+r2-quiet-end.txt	idle	T02 long tool calls / dialog refusal
+r2-r2-blocked-after.txt	idle	T02 long tool calls / dialog refusal
+r2-r2-blocked-before.txt	permission	T02 long tool calls / dialog refusal
+r2-reuse-crash-1.txt	permission	trial-reuse-crash.tsv trial 1
+r2-reuse-crash-2.txt	permission	trial-reuse-crash.tsv trial 2
+r2-reuse-crash-3.txt	permission	trial-reuse-crash.tsv trial 3
+r2-reuse-crash-4.txt	permission	trial-reuse-crash.tsv trial 4
+r2-reuse-crash-5.txt	permission	trial-reuse-crash.tsv trial 5
+r2-reuse-exit-1.txt	permission	trial-reuse-exit.tsv trial 1
+r2-reuse-exit-2.txt	permission	trial-reuse-exit.tsv trial 2
+r2-reuse-exit-3.txt	permission	trial-reuse-exit.tsv trial 3
+r2-reuse-exit-4.txt	permission	trial-reuse-exit.tsv trial 4
+r2-reuse-exit-5.txt	permission	trial-reuse-exit.tsv trial 5
+r2-sleep-45.txt	idle	T02 long tool calls / dialog refusal
+r2-sleep-9.txt	idle	T02 long tool calls / dialog refusal
+r2-sleep-91.txt	idle	T02 long tool calls / dialog refusal
+r2-sleep-end.txt	idle	T02 long tool calls / dialog refusal
+r2-tick-46.txt	working	T02 long tool calls / dialog refusal
+r2-tick-9.txt	working	T02 long tool calls / dialog refusal
+r2-tick-92.txt	working	T02 long tool calls / dialog refusal
+r2-tick-end.txt	idle	T02 long tool calls / dialog refusal
+t14-ctrl_c.txt	idle	T14 round2 record ctrl_c.screen_tail
+t14-dies_mid_turn.txt	unknown	T14 round2 record dies_mid_turn.old_screen_tail

@@ -13,7 +13,8 @@ def register(subparsers):
     p.add_argument("--dir", default=".", help="project folder (default: current folder)")
     p.add_argument("--quiet", action="store_true", help="print problems only")
     p.add_argument("--live", action="store_true", help="also compare the records with the live "
-                   "agent sessions and git worktrees; reports differences, fixes nothing")
+                   "agent sessions and git worktrees; reports differences, fixes nothing "
+                   "(exit 1: a mismatch, 2: could not check, 3: some checks could not be done)")
     p.add_argument("--events", help="with --live: recorded backend events (JSONL), to find "
                    "agents that exited or crashed")
     p.set_defaults(func=run)
@@ -35,7 +36,7 @@ def run(args) -> int:
     if getattr(args, "live", False):
         from flowbook import live
         seen = live.main(Path(args.dir), args.events, args.quiet)
-        code = 2 if seen == 2 else code or seen     # 2: could not check; 3: some checks skipped
+        code = 2 if seen == 2 else code or seen     # 2: could not check; 3: a check could not be done
     elif getattr(args, "events", None):
         print("flowbook: --events is ignored without --live", file=sys.stderr)
     return code

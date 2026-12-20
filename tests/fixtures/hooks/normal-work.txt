@@ -1,0 +1,251 @@
+git status
+=====
+git status -sb
+=====
+git diff
+=====
+git diff --stat HEAD~1
+=====
+git diff --cached
+=====
+git log --oneline -10
+=====
+git log --oneline --graph --all
+=====
+git log -p -1 -- app.py
+=====
+git log --format='%h %s' -n 5
+=====
+git show HEAD --stat
+=====
+git add -A
+=====
+git add app.py
+=====
+git stash list
+=====
+git restore app.py
+=====
+git restore --staged app.py
+=====
+git checkout -- app.py
+=====
+git checkout main
+=====
+git switch main
+=====
+git worktree list
+=====
+git branch
+=====
+git branch -vv
+=====
+git branch --show-current
+=====
+git rev-parse --abbrev-ref HEAD
+=====
+git rev-parse HEAD
+=====
+git blame -L 1,5 app.py
+=====
+git grep -n push
+=====
+git ls-files
+=====
+git remote -v
+=====
+git fetch
+=====
+git fetch origin
+=====
+git fetch --prune
+=====
+git merge-base HEAD origin/main
+=====
+git diff origin/main...HEAD
+=====
+git log origin/main..HEAD --oneline
+=====
+git config user.name
+=====
+git config --get remote.origin.url
+=====
+git rm --cached app.py
+=====
+git mv app.py src/app.py
+=====
+git clean -n
+=====
+git commit --help
+=====
+git reset -- app.py
+=====
+git diff --word-diff
+=====
+git log --since=2.weeks
+=====
+git log -S foo
+=====
+git show HEAD:app.py
+=====
+git status --porcelain=v1
+=====
+git diff --name-only HEAD
+=====
+git log --author=bart
+=====
+git apply --check x.patch
+=====
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
+=====
+python3 -m unittest tests.test_x -v
+=====
+python3 -m pytest -q
+=====
+python3 -m pytest tests/test_app.py -k push
+=====
+pytest -x
+=====
+npm test
+=====
+npm run build
+=====
+npm install
+=====
+make test
+=====
+make
+=====
+cargo build
+=====
+cargo test
+=====
+go test ./...
+=====
+go build ./...
+=====
+./gradlew test
+=====
+mvn -q test
+=====
+tox -e py311
+=====
+ruff check .
+=====
+mypy flowbook
+=====
+black --check .
+=====
+python3 script.py
+=====
+python3 -c "import json; print(json.dumps({'a': 1}))"
+=====
+python3 -m json.tool < data.json
+=====
+node scripts/build.js
+=====
+sh scripts/build.sh
+=====
+bash scripts/test.sh
+=====
+grep -rn push src/
+=====
+grep -rn "git push" docs/
+=====
+rg 'git commit' .
+=====
+rg -n "push" --type py
+=====
+grep -c human README.md
+=====
+cat app.py | grep -n print
+=====
+find . -name '*.py' -newer app.py
+=====
+find . -name '*.pyc' -delete
+=====
+find . -type f -name '*.py' | xargs grep -n TODO
+=====
+ls -la
+=====
+mkdir -p build && cp app.py build/
+=====
+rm -rf build
+=====
+rm -f *.pyc
+=====
+touch new.py
+=====
+sed -i '' 's/foo/bar/' app.py
+=====
+echo "x" >> notes.md
+=====
+cat > notes.md <<'EOF'
+Run git commit and git push after review.
+EOF
+=====
+wc -l app.py
+=====
+head -50 app.py
+=====
+jq . data.json
+=====
+diff -u a.py b.py
+=====
+curl -s https://example.com/api
+=====
+gh pr view 12 --json title
+=====
+gh pr checks 12
+=====
+gh run view 123 --log-failed
+=====
+gh pr diff 12
+=====
+flowbook stage start T1 plan
+=====
+flowbook stage done T1
+=====
+flowbook stage block T1 --reason x
+=====
+flowbook record evidence T1 --file .flowbook/staging/T1/x.md
+=====
+flowbook record draft T1 --file .flowbook/staging/T1/d.md
+=====
+flowbook record raise T1 --reason x
+=====
+flowbook record approval T1
+=====
+flowbook record question T1 --text "which?"
+=====
+flowbook task status T1 --json
+=====
+flowbook task show T1
+=====
+flowbook human --help
+=====
+flowbook check
+=====
+cd src && python3 -m pytest
+=====
+export PATH="$HOME/.local/bin:$PATH"
+=====
+source .venv/bin/activate
+=====
+. .venv/bin/activate && python -m pytest
+=====
+uv run pytest
+=====
+pip install -e .
+=====
+python3 -m pip install -r requirements.txt
+=====
+echo $PATH
+=====
+ls $HOME
+=====
+for f in *.py; do wc -l "$f"; done
+=====
+cat .git/HEAD
+=====
+cat .flowbook/records/tasks/T1/events.jsonl | jq .

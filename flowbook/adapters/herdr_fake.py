@@ -5,6 +5,11 @@ the T02 spike (Herdr 0.9.0, protocol 22). Test hooks change the world the way a 
 show_dialog, stale_idle, kill, hang, die_on_next_prompt, set_dirty, drop, restore, restart.
 `events` holds the release events a watcher would have seen (`pane_agent_detected`, released).
 
+Event streams (T28): subscribe() gives a FakeStream. As in T02, status events reach only the panes
+named at subscribe time, agent-detected events (start and release) reach every stream, and a drop
+ends every stream with no closing event. A stream with nothing queued calls `waiter(timeout, until)`
+(a test's fake clock, which stops early once until() is true), then answers what came, or None.
+
 It also copies one measured defect (T02, reused-pane section): in a pane whose last agent was
 killed, a dialog reads "idle" and the Enter of a prompt approves it (counted in `approved`).
 """
@@ -36,12 +41,18 @@ class FakeHerdr:
         self.shell_slow = 0                # agent.start calls refused per new pane: shell not up yet
         self.screen_reply = None           # "missing": no text key; "blank": empty text
         self.events = []                   # release events, in the shape of T02 round2/events.jsonl
+        self.streams = []                  # every FakeStream made by subscribe
+        self.calls_subscribed = []         # the subscription list of each subscribe call
+        self.waiter = None                 # waiter(timeout, until): a test's fake clock
+        self.delay = 0                     # seconds every call takes (on the waiter's clock)
+        self.timeout_s = 30                # as SocketTransport: the limit of a call without its own
 
     # -- transport -----------------------------------------------------------------------------
     def call(self, method, params=None, timeout=None):
         params = params or {}
         if self.down:
             raise Unreachable("connection refused (fake server down)")
+        self._slow(method, timeout or self.timeout_s)
         self.calls.append((method, params))
         handler = getattr(self, "m_" + method.replace(".", "_"), None)
         if handler is None:
@@ -50,6 +61,28 @@ class FakeHerdr:
 
     def methods(self):
         return [m for m, _ in self.calls]
+
+    def _slow(self, method, limit):
+        """Let a slow call take its time; it ends at its limit, as a socket timeout does."""
+        if self.delay and self.waiter:
+            self.waiter(min(self.delay, limit), None)
+            if self.delay >= limit:
+                raise Unreachable(f"{method}: timed out (fake server slow)")
+
+    def subscribe(self, subscriptions, timeout_s=10):
+        """events.subscribe on its own connection; the reply is a stream, not one answer."""
+        if self.down:
+            raise Unreachable("connection refused (fake server down)")
+        self._slow("events.subscribe", timeout_s)
+        self.calls.append(("events.subscribe", {"subscriptions": subscriptions}))
+        self.calls_subscribed.append(list(subscriptions))
+        stream = FakeStream(self, subscriptions)
+        self.streams.append(stream)
+        return stream
+
+    def _emit(self, event, data):
+        for stream in self.streams:
+            stream.offer(event, data)
 
     # -- helpers -------------------------------------------------------------------------------
     def _tick(self):
@@ -84,17 +117,21 @@ class FakeHerdr:
     def _set(self, name, status, screen=None):
         a = self.agents[name]
         a["status"], a["seq"] = status, self._tick()
+        self._emit("pane.agent_status_changed", {"agent": "claude", "agent_status": status,
+                                                 "pane_id": a["pane"]})
         if screen is not None:
             self.panes[a["pane"]]["screen"] = screen
 
     def _gone(self, name, killed, event=True):
-        pid = self.agents.pop(name)["pane"]
-        pane = self.panes[pid]
+        pane_id = self.agents.pop(name)["pane"]
+        pane = self.panes[pane_id]
         pane["agent"], pane["killed"] = None, killed
         if event:                          # exit and kill give the same event (T02 note 7)
-            self.events.append({"event": "pane_agent_detected", "data": {
-                "type": "pane_agent_detected", "agent": "claude", "final_status": "idle",
-                "pane_id": pid, "released": True, "workspace_id": pane["ws"]}})
+            gone = {"agent": "claude", "pane_id": pane_id, "released": True, "final_status": "idle"}
+            self.events.append({"event": "pane_agent_detected", "data": dict(
+                gone, type="pane_agent_detected", workspace_id=pane["ws"])})
+            self._emit("pane_agent_detected", gone)
+            self._emit("pane.agent_status_changed", {"agent_status": "unknown", "pane_id": pane_id})
         pane["screen"] += "\nzsh: killed     claude\n% " if killed else "\n% "
 
     # -- test hooks ----------------------------------------------------------------------------
@@ -132,13 +169,19 @@ class FakeHerdr:
 
     def drop(self):
         self.down = True
+        self._end_streams()
+
+    def _end_streams(self):
+        for stream in self.streams:
+            stream.ended = True
 
     def restore(self):
         self.down = False
 
     def restart(self):
-        """A server restart: layout and ids come back, agents do not (T02). The server is down
-        while the agents end, so no watcher sees a release event."""
+        """A server restart: layout and ids come back, agents do not (T02). Streams end, and no
+        release event is sent: the server is down when its agents die."""
+        self._end_streams()
         for name in list(self.agents):
             self._gone(name, killed=False, event=False)
 
@@ -241,6 +284,7 @@ class FakeHerdr:
         self.agents[name] = {"pane": pane_id, "status": "idle", "seq": 0, "kind": kind,
                              "args": list(args or []), "env": dict(pane["env"]), "hung": False}
         started = dict(self._info(name), agent_status="unknown", launch_pending=True)
+        self._emit("pane_agent_detected", {"agent": "claude", "pane_id": pane_id})
         if not any(pane["cwd"].startswith(t) for t in self.trusted):   # answers at once (T14 live)
             self.agents[name]["pending"] = True
             self._set(name, "blocked", SCREENS["trust"])
@@ -302,3 +346,35 @@ class FakeHerdr:
             return {"type": "agent_prompted", "agent": info}
         self._set(target, "done", pane["screen"] + f"\n❯ {text}\n\n⏺ ok\n\n" + PROMPT_LINE)
         return {"type": "agent_prompted", "agent": self._info(target)}
+
+
+class FakeStream:
+    def __init__(self, fake, subscriptions):
+        self.fake = fake
+        self.types = {s.get("type") for s in subscriptions}
+        self.panes = {s.get("pane_id") for s in subscriptions if s.get("pane_id")}
+        self.queue, self.sent = [], []     # waiting to be read; everything ever queued
+        self.ended = self.closed = False
+
+    def offer(self, event, data):
+        if self.ended or self.closed:
+            return
+        if event == "pane.agent_status_changed" and data["pane_id"] not in self.panes:
+            return                         # a pane made after the subscription (T02 note 6)
+        if event == "pane_agent_detected" and "pane.agent_detected" not in self.types:
+            return
+        msg = {"event": event, "data": dict(data)}
+        self.queue.append(msg)
+        self.sent.append(msg)
+
+    def next(self, timeout_s):
+        if not self.queue and not self.ended and self.fake.waiter:
+            self.fake.waiter(timeout_s, lambda: bool(self.queue) or self.ended)
+        if self.queue:
+            return self.queue.pop(0)
+        if self.ended:
+            raise Unreachable("event stream ended (fake server down)")
+        return None
+
+    def close(self):
+        self.closed = True

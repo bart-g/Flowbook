@@ -21,6 +21,11 @@ A backend may also offer, as a module function, a read-only view for `flowbook c
   live_view        agents (name, state, pane, workspace, path), open worktrees per repo, and the
                    panes whose agent left (from recorded events); calls nothing that changes state
 
+The watcher (watch.py, run as `python3 -m flowbook.adapters.watch`) uses read operations only:
+  agents           every agent the backend knows, with its state and change counter
+  read             as above
+  subscribe        an event stream: agents found or released, state changes of given panes
+
 Each adapter also has a CAPABILITIES dict: what it can and cannot do, each entry marked tested or
 not. Input checks (names, model, native args, prompt text, task ids) are in guards.py.
 Agent states are: working, idle, done, agent_waiting_input (a dialog waits for a person),

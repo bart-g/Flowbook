@@ -127,10 +127,14 @@ class Mismatches(World):
         self.assertIn("live.released_running", codes)
         self.assertIn("live.no_agent", codes)
 
-    def test_release_checks_skip_without_events(self):
+    def test_release_checks_are_a_note_without_events(self):
+        """Not requested is not skipped (manager decision, 2026-12-20)."""
         r = self.report()
-        self.assertTrue(any(line.startswith("SKIP live.released_running") for line in r.skipped))
-        self.assertTrue(any(line.startswith("SKIP live.reused_pane") for line in r.skipped))
+        self.assertEqual([], r.skipped)
+        notes = [line for line in r.lines if "not checked: no --events file" in line]
+        self.assertEqual(1, len(notes), r.lines)
+        self.assertIn("live.released_running", notes[0])
+        self.assertIn("live.reused_pane", notes[0])
 
     def test_agent_alive_but_task_closed(self):
         """Spec 8.6: after a cancel or a close the manager stops the worker's session."""
@@ -350,18 +354,18 @@ class ReadOnly(World):
 
 class Skips(World):
     """S4: a check that did not run never looks like a pass. Exit codes: 0 all checked and clean,
-    1 a mismatch, 2 could not check, 3 clean but some checks were skipped."""
+    1 a mismatch, 2 could not check, 3 clean but a check that should have run could not."""
 
     def setUp(self):
         super().setUp()
         self.spawn("fb-a", "T1")
 
     def test_exit_codes_and_quiet(self):
-        code, out = self.main(quiet=True)
-        self.assertEqual(3, code)
-        self.assertIn("SKIP live.released_running", out)
-        self.assertIn("SKIP live.reused_pane", out)
-        self.assertIn("2 check(s) skipped", self.main()[1])
+        code, out = self.main()                 # a healthy project, no --events
+        self.assertEqual(0, code)
+        self.assertEqual(1, out.count("not checked: no --events file"))
+        self.assertNotIn("SKIP", out)
+        self.assertEqual((0, ""), self.main(quiet=True))
         self.write_lines("")
         self.assertEqual((0, ""), self.main(quiet=True))
         self.add_worktree("stray")                                      # N6: a warning only
@@ -454,6 +458,23 @@ class BadReplies(World):
         self.assertEqual(1, len(out.splitlines()), out)
         self.assertTrue(out.startswith(f"ERROR {code} "), out)
         return out
+
+
+class FakeReleases(World):
+    def test_a_release_reaches_the_log_and_the_streams_but_a_restart_does_not(self):
+        """The merged fake (T15 log, T28 streams) has one release path."""
+        self.spawn("fb-a", "T1")
+        self.spawn("fb-b", "T2")
+        sent = []
+        with mock.patch.object(self.fake, "_emit", side_effect=lambda ev, data: sent.append(data)):
+            self.fake.kill("fb-a")
+            self.assertEqual(1, len(self.fake.events))
+            self.assertEqual(1, sum(d.get("released") is True for d in sent))
+            sent.clear()
+            self.fake.restart()
+        self.assertEqual(1, len(self.fake.events))
+        self.assertEqual([], sent)
+        self.assertEqual({}, self.fake.agents)
 
 
 class KilledManager(World):
