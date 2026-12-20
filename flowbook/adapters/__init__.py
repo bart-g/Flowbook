@@ -16,6 +16,11 @@ offers the same named operations, so the manager and the watcher never depend on
   steer            write a numbered message to the task's inbox and ring a one-line doorbell;
                    queued while the session is busy, rung later
 
+A backend may also offer, as a module function, a read-only view for `flowbook check --live`:
+
+  live_view        agents (name, state, pane, workspace, path), open worktrees per repo, and the
+                   panes whose agent left (from recorded events); calls nothing that changes state
+
 The watcher (watch.py, run as `python3 -m flowbook.adapters.watch`) uses read operations only:
   agents           every agent the backend knows, with its state and change counter
   read             as above
@@ -26,3 +31,7 @@ not. Input checks (names, model, native args, prompt text, task ids) are in guar
 Agent states are: working, idle, done, agent_waiting_input (a dialog waits for a person),
 unknown, and gone.
 """
+
+
+class Unavailable(Exception):
+    """The backend cannot be reached or read. The message is one line, for a person."""

@@ -123,6 +123,7 @@ class SocketTransport:
             raise Unreachable(f"{method}: reply id does not match the request id {req['id']}")
         if "error" in msg:
             err = msg["error"] or {}
+            err = err if isinstance(err, dict) else {"message": str(err)}
             raise HerdrError(err.get("code", "error"), err.get("message", ""))
         return msg.get("result") or {}
 

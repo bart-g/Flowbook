@@ -699,6 +699,20 @@ class Transport(unittest.TestCase):
             with self.assertRaises(H.Unreachable):
                 tr.call("ping")                                       # server gone
 
+    def test_an_error_that_is_not_an_object_is_an_adapter_error(self):
+        """T15 review S2: `error` as a plain string gave a traceback."""
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            path = os.path.join(d, "s.sock")
+            errors = ["server is busy", ["x"], 5, None]
+            t = self.serve(path, [{"error": e} for e in errors])
+            tr = H.SocketTransport(path)
+            for e in errors:
+                with self.subTest(e), self.assertRaises(H.HerdrError) as cm:
+                    tr.call("ping")
+                self.assertEqual(cm.exception.code, "error")
+                self.assertIn(str(e or ""), str(cm.exception))
+            t.join(5)
+
     def test_bad_reply_and_wrong_id_are_adapter_errors(self):
         """N4: a reply that is not JSON, or answers another request, is a clear error."""
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
@@ -733,6 +747,7 @@ class Transport(unittest.TestCase):
 class OnlyTheAdapterNamesHerdr(unittest.TestCase):
     def test_no_other_module_names_herdr(self):
         allowed = {"flowbook/adapters/herdr.py", "flowbook/adapters/herdr_fake.py",   # guards.py: no
+                   "flowbook/adapters/herdr_view.py",                                 # T15
                    "flowbook/adapters/herdr_events.py", "flowbook/adapters/watch.py"}  # T28
         for path in sorted((ROOT / "flowbook").rglob("*")):
             rel = str(path.relative_to(ROOT))

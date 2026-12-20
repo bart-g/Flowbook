@@ -3,6 +3,7 @@
 Use it as the adapter's transport: HerdrBackend(FakeHerdr()). Replies follow the shapes recorded in
 the T02 spike (Herdr 0.9.0, protocol 22). Test hooks change the world the way a real session can:
 show_dialog, stale_idle, kill, hang, die_on_next_prompt, set_dirty, drop, restore, restart.
+`events` holds the release events a watcher would have seen (`pane_agent_detected`, released).
 
 Event streams (T28): subscribe() gives a FakeStream. As in T02, status events reach only the panes
 named at subscribe time, agent-detected events (start and release) reach every stream, and a drop
@@ -39,6 +40,7 @@ class FakeHerdr:
         self.outcome = {}                  # agent name -> next prompt outcome
         self.shell_slow = 0                # agent.start calls refused per new pane: shell not up yet
         self.screen_reply = None           # "missing": no text key; "blank": empty text
+        self.events = []                   # release events, in the shape of T02 round2/events.jsonl
         self.streams = []                  # every FakeStream made by subscribe
         self.calls_subscribed = []         # the subscription list of each subscribe call
         self.waiter = None                 # waiter(timeout, until): a test's fake clock
@@ -124,9 +126,11 @@ class FakeHerdr:
         pane_id = self.agents.pop(name)["pane"]
         pane = self.panes[pane_id]
         pane["agent"], pane["killed"] = None, killed
-        if event:
-            self._emit("pane_agent_detected", {"agent": "claude", "pane_id": pane_id,
-                                               "released": True, "final_status": "idle"})
+        if event:                          # exit and kill give the same event (T02 note 7)
+            gone = {"agent": "claude", "pane_id": pane_id, "released": True, "final_status": "idle"}
+            self.events.append({"event": "pane_agent_detected", "data": dict(
+                gone, type="pane_agent_detected", workspace_id=pane["ws"])})
+            self._emit("pane_agent_detected", gone)
             self._emit("pane.agent_status_changed", {"agent_status": "unknown", "pane_id": pane_id})
         pane["screen"] += "\nzsh: killed     claude\n% " if killed else "\n% "
 
@@ -194,6 +198,25 @@ class FakeHerdr:
         self.branches.add(branch)
         return {"type": "worktree_created", "workspace": {"workspace_id": ws},
                 "root_pane": {"pane_id": pane, "workspace_id": ws, "cwd": path}}
+
+    def m_worktree_list(self, cwd=None, workspace_id=None, trust_repository=False):
+        return {"type": "worktree_list", "source": cwd or workspace_id, "worktrees": [
+            {"path": p, "branch": w["branch"], "open_workspace_id": w["ws"], "is_bare": False,
+             "is_detached": False, "is_prunable": False, "is_linked_worktree": True, "label": p}
+            for p, w in sorted(self.worktrees.items())]}
+
+    def m_session_snapshot(self):
+        """The shape of `api snapshot` (T02 raw/api-snapshot.json), the keys flowbook reads."""
+        return {"snapshot": {
+            "version": "0.9.0", "protocol": self.protocol,
+            "agents": [self._info(n) for n in self.agents],
+            "workspaces": [{"workspace_id": ws, "label": w["label"],
+                            "worktree": {"checkout_path": w["cwd"]}}
+                           for ws, w in self.workspaces.items()],
+            "panes": [dict({"pane_id": pid, "workspace_id": p["ws"], "cwd": p["cwd"],
+                            "agent_status": self.agents[p["agent"]]["status"] if p["agent"]
+                            else "unknown"}, **({"agent": "claude"} if p["agent"] else {}))
+                      for pid, p in self.panes.items()]}}
 
     def m_worktree_remove(self, workspace_id, force=False):
         path = next((p for p, w in self.worktrees.items() if w["ws"] == workspace_id), None)
