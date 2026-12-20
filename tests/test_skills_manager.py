@@ -124,7 +124,7 @@ class Commands(unittest.TestCase):
     def test_checker_catches_a_wrong_command(self):
         self.assertIsNotNone(parse_problem("flowbook task make <task>"))
         self.assertIsNotNone(parse_problem("flowbook record answer <task>"))
-        self.assertIsNotNone(parse_problem("flowbook check --live"))
+        self.assertIsNotNone(parse_problem("flowbook check --no-such-flag"))
         self.assertIsNone(parse_problem("flowbook task status <task>"))
 
 
