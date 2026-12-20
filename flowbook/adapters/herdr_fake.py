@@ -3,6 +3,7 @@
 Use it as the adapter's transport: HerdrBackend(FakeHerdr()). Replies follow the shapes recorded in
 the T02 spike (Herdr 0.9.0, protocol 22). Test hooks change the world the way a real session can:
 show_dialog, stale_idle, kill, hang, die_on_next_prompt, set_dirty, drop, restore, restart.
+`events` holds the release events a watcher would have seen (`pane_agent_detected`, released).
 
 It also copies one measured defect (T02, reused-pane section): in a pane whose last agent was
 killed, a dialog reads "idle" and the Enter of a prompt approves it (counted in `approved`).
@@ -34,6 +35,7 @@ class FakeHerdr:
         self.outcome = {}                  # agent name -> next prompt outcome
         self.shell_slow = 0                # agent.start calls refused per new pane: shell not up yet
         self.screen_reply = None           # "missing": no text key; "blank": empty text
+        self.events = []                   # release events, in the shape of T02 round2/events.jsonl
 
     # -- transport -----------------------------------------------------------------------------
     def call(self, method, params=None, timeout=None):
@@ -85,9 +87,14 @@ class FakeHerdr:
         if screen is not None:
             self.panes[a["pane"]]["screen"] = screen
 
-    def _gone(self, name, killed):
-        pane = self.panes[self.agents.pop(name)["pane"]]
+    def _gone(self, name, killed, event=True):
+        pid = self.agents.pop(name)["pane"]
+        pane = self.panes[pid]
         pane["agent"], pane["killed"] = None, killed
+        if event:                          # exit and kill give the same event (T02 note 7)
+            self.events.append({"event": "pane_agent_detected", "data": {
+                "type": "pane_agent_detected", "agent": "claude", "final_status": "idle",
+                "pane_id": pid, "released": True, "workspace_id": pane["ws"]}})
         pane["screen"] += "\nzsh: killed     claude\n% " if killed else "\n% "
 
     # -- test hooks ----------------------------------------------------------------------------
@@ -130,9 +137,10 @@ class FakeHerdr:
         self.down = False
 
     def restart(self):
-        """A server restart: layout and ids come back, agents do not (T02)."""
+        """A server restart: layout and ids come back, agents do not (T02). The server is down
+        while the agents end, so no watcher sees a release event."""
         for name in list(self.agents):
-            self._gone(name, killed=False)
+            self._gone(name, killed=False, event=False)
 
     # -- socket methods ------------------------------------------------------------------------
     def m_ping(self):
@@ -147,6 +155,25 @@ class FakeHerdr:
         self.branches.add(branch)
         return {"type": "worktree_created", "workspace": {"workspace_id": ws},
                 "root_pane": {"pane_id": pane, "workspace_id": ws, "cwd": path}}
+
+    def m_worktree_list(self, cwd=None, workspace_id=None, trust_repository=False):
+        return {"type": "worktree_list", "source": cwd or workspace_id, "worktrees": [
+            {"path": p, "branch": w["branch"], "open_workspace_id": w["ws"], "is_bare": False,
+             "is_detached": False, "is_prunable": False, "is_linked_worktree": True, "label": p}
+            for p, w in sorted(self.worktrees.items())]}
+
+    def m_session_snapshot(self):
+        """The shape of `api snapshot` (T02 raw/api-snapshot.json), the keys flowbook reads."""
+        return {"snapshot": {
+            "version": "0.9.0", "protocol": self.protocol,
+            "agents": [self._info(n) for n in self.agents],
+            "workspaces": [{"workspace_id": ws, "label": w["label"],
+                            "worktree": {"checkout_path": w["cwd"]}}
+                           for ws, w in self.workspaces.items()],
+            "panes": [dict({"pane_id": pid, "workspace_id": p["ws"], "cwd": p["cwd"],
+                            "agent_status": self.agents[p["agent"]]["status"] if p["agent"]
+                            else "unknown"}, **({"agent": "claude"} if p["agent"] else {}))
+                      for pid, p in self.panes.items()]}}
 
     def m_worktree_remove(self, workspace_id, force=False):
         path = next((p for p, w in self.worktrees.items() if w["ws"] == workspace_id), None)
