@@ -1,0 +1,27 @@
+Restored session: Mon Dec  7 09:04:54 CET 2026
+user@host spike-repo % claude --model haiku --permission-mode default --settings /private/tmp/c
+laude-501/s/777815405530/scratchpad/lab2-settings.json --session-id 0b000000-0000-4000-8000-000000000001
+▗ ▗   ▖ ▖  Claude Code v2.1.337
+           Haiku 5.5 · Claude Max
+ ▘▘   ▝▝   /private/tmp/claude-501/s/777815405530/scratchpad/spike-repo
+
+
+❯ Use the Bash tool to run exactly: sleep 90 . Then reply DONE. Nothing else.
+
+⏺ Bash(sleep 90)
+  ⎿  Error: Blocked: standalone sleep 90. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>;
+     do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps
+     to work around this block.
+
+⏺ The sleep didn't run. The harness blocked sleep 90 as a standalone command, so I haven't waited and I'm not replying
+  DONE. I could work around it with a polling loop or a chain of shorter sleeps, but the block is a deliberate rule
+  against that, so I've left it alone. If you still want the 90-second pause, you can run ! sleep 90 in the prompt
+  yourself.
+
+✻ Crunched for 4s · done 9:19 AM
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ run sleep 90 again
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5  spike-repo  ⎇ main  |  5h 19% (resets 13:50)  7d 9% (resets Fri 12:00)
+  ⏸ manual mode on

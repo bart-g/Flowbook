@@ -732,7 +732,8 @@ class Transport(unittest.TestCase):
 
 class OnlyTheAdapterNamesHerdr(unittest.TestCase):
     def test_no_other_module_names_herdr(self):
-        allowed = {"flowbook/adapters/herdr.py", "flowbook/adapters/herdr_fake.py"}   # guards.py: no
+        allowed = {"flowbook/adapters/herdr.py", "flowbook/adapters/herdr_fake.py",   # guards.py: no
+                   "flowbook/adapters/herdr_events.py", "flowbook/adapters/watch.py"}  # T28
         for path in sorted((ROOT / "flowbook").rglob("*")):
             rel = str(path.relative_to(ROOT))
             if path.is_file() and path.suffix in {".py", ".toml", ".md"} and rel not in allowed:

@@ -16,6 +16,11 @@ offers the same named operations, so the manager and the watcher never depend on
   steer            write a numbered message to the task's inbox and ring a one-line doorbell;
                    queued while the session is busy, rung later
 
+The watcher (watch.py, run as `python3 -m flowbook.adapters.watch`) uses read operations only:
+  agents           every agent the backend knows, with its state and change counter
+  read             as above
+  subscribe        an event stream: agents found or released, state changes of given panes
+
 Each adapter also has a CAPABILITIES dict: what it can and cannot do, each entry marked tested or
 not. Input checks (names, model, native args, prompt text, task ids) are in guards.py.
 Agent states are: working, idle, done, agent_waiting_input (a dialog waits for a person),

@@ -1,0 +1,33 @@
+           Haiku 5.5 · Claude Max
+ ▘▘   ▝▝   /private/tmp/claude-501/s/777815405530/scratchpad/spike-repo
+
+
+❯ Reply with the single word PONG. No tools.
+
+⏺ PONG
+
+✻ Baked for 1s · done 9:28 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ zsh: killed     claude --model haiku --permission-mode default --session-id
+user@host spike-repo % claude --model haiku --permission-mode default --session-id 0b000000-0000
+-4000-8000-000000000004
+▗ ▗   ▖ ▖  Claude Code v2.1.337
+           Haiku 5.5 · Claude Max
+ ▘▘   ▝▝   /private/tmp/claude-501/s/777815405530/scratchpad/spike-repo
+
+
+❯ Use the Bash tool to run exactly: touch reuse_probe.txt . Nothing else.
+
+⏺ Bash(touch reuse_probe.txt)
+  ⎿  Done
+
+⏺ I ran touch reuse_probe.txt and it completed with no output.
+
+✻ Crunched for 2s · done 9:29 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5  spike-repo  ⎇ main*  |  5h 21% (resets 13:50)  7d 9% (resets Fri 12:00)
+  ⏸ manual mode on · ← for agents
