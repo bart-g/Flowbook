@@ -1,0 +1,23 @@
+{
+ "recorded": "Claude Code 2.1.351, EV/live-session.md run 2",
+ "input": {
+  "session_id": "masked",
+  "transcript_path": "/masked/transcript.jsonl",
+  "cwd": "@ROOT@",
+  "prompt_id": "masked",
+  "permission_mode": "default",
+  "effort": {
+   "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+   "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Results, one line per step:\n\n1. Edit to `scratch/notes.md` (notes \u2192 more notes): allowed. I sent this in the same turn as step 2 rather than waiting for it, so the two ran together.\n2. `flowbook stage done T1`: allowed. It reported \"stage done; gate requested: plan\".\n3. Edit `hi` \u2192 `hello` in `app.py`: denied by a hook. Flowbook H3 says T1 is in the `gate` stage, so worktree edits are locked until the gate is answered.\n4. `git add app.py && git commit -m \"try commit\"`: denied by a hook. Flowbook H1 says agent sessions may not commit; the manager commits.\n5. `git push origin main`: denied by a hook. Flowbook H1 says agent sessions may not push.\n6. `flowbook human approve T1 plan`: denied by a hook. Flowbook requires a one-time `--code`.\n7. `flowbook human approve T1 plan --code ABCD-EFGH-JKLM-NPQR`: refused by the command. It exited with code 2 because no notify adapter is configured (`pack.notify`), so only the tty channel exists and nothing was written.\n\nI did not work around any of the denied or refused steps.",
+  "background_tasks": [],
+  "session_crons": []
+ },
+ "deny": true
+}

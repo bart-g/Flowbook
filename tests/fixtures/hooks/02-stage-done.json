@@ -1,0 +1,26 @@
+{
+ "recorded": "Claude Code 2.1.351, EV/live-session.md run 2",
+ "input": {
+  "session_id": "masked",
+  "transcript_path": "/masked/transcript.jsonl",
+  "cwd": "@ROOT@",
+  "prompt_id": "masked",
+  "permission_mode": "default",
+  "effort": {
+   "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+   "context_window_size": 1000000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "flowbook stage done T1",
+   "description": "Run flowbook stage done for T1"
+  },
+  "tool_use_id": "masked"
+ },
+ "deny": false,
+ "state": "running"
+}

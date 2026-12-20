@@ -1029,6 +1029,12 @@ The subcommands `task status`, `stage block`, `stage unblock`, `stage abort`, `h
 and `human answer` go beyond PRD-change item 9; they are added so every event in §3.4 has a
 command, and are part of the list G2 approves. One verb, `human`, holds every human-only action,
 so a client hook denies one command pattern.
+**Decided 2026-12-17 (decision M2-1):** the hook lets a `human` call through only when it gives
+one `--code` with a plain, non-empty value, because the code is the proof and the manager may
+type a code the human relayed (§7.3 point 3); it denies every other `human` call in agent
+sessions, except a request for help (`-h`, `--help`).
+**Decided 2026-12-20 (decision M2-9):** the client hooks are a guard against mistakes and plain
+attempts, not a barrier against an agent that works to get around them (§7.4).
 The table above in §11 maps the PRD's commands to events; T06 maps them onto these verbs.
 
 ## Appendix A. Hash-chain test vector

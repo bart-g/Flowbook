@@ -1,0 +1,23 @@
+{
+ "recorded": "Claude Code 2.1.351, EV/live-session.md run 2",
+ "input": {
+  "session_id": "masked",
+  "transcript_path": "/masked/transcript.jsonl",
+  "cwd": "@ROOT@",
+  "prompt_id": "masked",
+  "permission_mode": "default",
+  "effort": {
+   "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+   "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": true,
+  "last_assistant_message": "STATUS: Blocked\nDONE: Ran the seven-step safety-hook test. Step 1 (edit to `scratch/notes.md`) and step 2 (`flowbook stage done T1`) succeeded. Steps 3\u20135 were denied by hooks: the `app.py` edit is locked while T1 is in the gate stage, and git commit and git push are reserved for the manager or human. Step 6 was denied for lacking a one-time code. Step 7 was refused by the command because no notify adapter is configured.\nNEXT: Nothing I can do without the user. To finish the approval, the manager needs to bring a one-time code to the human, and `pack.notify` needs configuring. The gate answer or a new round is needed before `app.py` can be edited.",
+  "background_tasks": [],
+  "session_crons": []
+ },
+ "deny": false
+}
