@@ -1,0 +1,10 @@
+{
+ "session_id": "0a000000-0000-4000-8000-000000000003",
+ "transcript_path": "/Users/u/.claude/projects/-private-tmp-claude-501-s-777815405530-scratchpad-spike-repo/0a000000-0000-4000-8000-000000000003.jsonl",
+ "cwd": "/tmp/scratch/spike-repo",
+ "scratchpad_dir": "/tmp/scratch",
+ "prompt_id": "6ad4771f-ff57-4851-bb78-874d757a0d49",
+ "hook_event_name": "PreCompact",
+ "trigger": "manual",
+ "custom_instructions": null
+}

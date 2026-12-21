@@ -136,12 +136,20 @@ def main(argv=None, stdin=None, stdout=None):
     argv = sys.argv[1:] if argv is None else argv
     deadline = time.monotonic() + DEADLINE_S
     if argv[:1] == ["stop"]:
+        event = None
         try:
-            answer = stop_status.judge(json.loads(stdin.read(1 << 20)))
+            event = json.loads(stdin.read(1 << 20))
+            answer = stop_status.judge(event)
         except Exception as e:     # noqa: BLE001
             answer = {"decision": "block",
                       "reason": f"Flowbook hook H4 could not read the turn ({e}). End your turn "
                                 "with a line that starts with `STATUS:`."}
+        if not (answer and answer.get("decision") == "block"):
+            try:                   # Stop is shared with T29: busy state, fail open and silent
+                from . import usage
+                usage.record_stop(argv[1:], event, os.environ)
+            except Exception:      # noqa: BLE001
+                pass
         if answer:
             stdout.write(json.dumps(answer))
         return 0

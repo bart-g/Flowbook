@@ -110,14 +110,21 @@ text = settings.worker_settings_json(
 `text` is one JSON object, indented by 2, with a newline at the end. (`worker_settings(...)`
 returns the same as a dict.) Use absolute paths for `project`, `worktrees` and `python`. Authority
 and the records and staging folders are read from the project config here, at spawn, on the
-manager's side. The object has this exact shape and no other key:
+manager's side. The object has this exact shape and no other key (T29 added `statusLine` and the
+five usage hooks; `usage=False` gives the T16 shape, `PreToolUse` and `Stop` only):
 
 ```json
 {"hooks": {
   "PreToolUse": [{"matcher": "*", "hooks": [
     {"type": "command", "timeout": 30, "command": "<PRE>"}]}],
+  "SessionStart":     [{"hooks": [{"type": "command", "timeout": 10, "command": "<USAGE session-start>"}]}],
+  "PreCompact":       [{"hooks": [{"type": "command", "timeout": 10, "command": "<USAGE pre-compact>"}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "timeout": 10, "command": "<USAGE prompt>"}]}],
+  "StopFailure":      [{"hooks": [{"type": "command", "timeout": 10, "command": "<USAGE stop-failure>"}]}],
+  "SessionEnd":       [{"hooks": [{"type": "command", "timeout": 10, "command": "<USAGE session-end>"}]}],
   "Stop": [{"hooks": [
-    {"type": "command", "timeout": 30, "command": "<STOP>"}]}]}}
+    {"type": "command", "timeout": 30, "command": "<STOP>"}]}]},
+ "statusLine": {"type": "command", "command": "<USAGE status>"}}
 ```
 
 Both commands are quoted with `shlex.join`. As word lists:
@@ -126,19 +133,23 @@ Both commands are quoted with `shlex.join`. As word lists:
   then `--staging <dir>`, one `--worktree <dir>` per worktree, one `--authority <key>=<value>` per
   key (sorted), one `--paid-build <pattern>` per pattern, and, only when given,
   `--approvals <dir>` and `--settings-file <file>`.
-- `<STOP>`: `<python> -I -S -B <RUN_PY> stop`.
+- `<STOP>`: `<python> -I -S -B <RUN_PY> stop --task <id> --records <dir>` (without usage:
+  `<python> -I -S -B <RUN_PY> stop`).
+- `<USAGE event>`: `<python> -I -S -B <USAGE_RUN_PY> <event> --task <id> --records <dir>`.
 
 `<RUN_PY>` is `settings.RUN_PY`, the absolute path of `flowbook/hooks/run.py` in the running
-package.
+package; `<USAGE_RUN_PY>` is `settings.USAGE_RUN_PY`, `flowbook/hooks/usage_run.py`.
 
 ### What the adapter must check
 
 Refuse to start the worker when any check fails; never start it without the hooks.
 
-1. The text parses as a JSON object whose only key is `hooks`, with exactly `PreToolUse` and
-   `Stop`, one entry each, one hook each, and the fields shown above with those values.
+1. The text parses as a JSON object with exactly the keys shown above (`hooks` and
+   `statusLine`, and inside `hooks` the seven events), one entry each, one hook each, and the
+   fields shown above with those values.
 2. `shlex.split(command)` gives the word lists above: the words after the Python path are exactly
-   `-I -S -B`, the script is exactly `settings.RUN_PY`, and the event is `pre-tool-use` or `stop`.
+   `-I -S -B`, the script is exactly `settings.RUN_PY` (events `pre-tool-use`, `stop`) or
+   `settings.USAGE_RUN_PY` (the usage events), and the event matches its key.
 3. `--task`, `--project` and every `--worktree` are the ones of the worker being started, and
    `--settings-file` is absent (there is no file).
 4. `shlex.join(shlex.split(command)) == command`, so nothing follows the hook command (no `;`,
@@ -148,6 +159,117 @@ Refuse to start the worker when any check fails; never start it without the hook
 
 The simplest way to meet checks 1 to 4 is to take the builder's inputs, call the builder, and
 compare its result with the text. Keep setting `FLOWBOOK_ACTOR` and `FLOWBOOK_AGENT`.
+
+## Usage and lifecycle hooks, and the manager turn-end guard (T29)
+
+Not enforcement. They collect usage and busy data and keep the manager from a blind wait. Code:
+`flowbook/hooks/usage.py`, `guard.py`, launched by `usage_run.py`. Tests:
+`tests/test_usage_hooks.py`, `tests/test_manager_guard.py`, with recorded inputs in
+`tests/fixtures/usage/`. G1 decisions 7, 8 and 9; spec §2.4.
+
+**They fail open and silent.** The enforcement hooks deny on any error; these do the opposite:
+any error, bad input, a missing records folder, an unwritable file or a broken import exits 0 with
+no output, so they never block a turn or a prompt. The status line prints a plain `flowbook` line
+on an error. Their timeout is 10 seconds.
+
+| Claude Code event | Writes | Notes |
+|---|---|---|
+| status line | `usage`: `ctx_pct`, `ctx_tokens`, `window`, `cost_usd`, `model`, `billing` | Only when a value changed for that session, so a redraw adds no line. Prints `flowbook <task> · ctx 4% · $0.01`. It replaces the user's own status line in worker sessions |
+| `SessionStart` | `session`: `source` (`startup`, `resume`, `clear`, `compact`), `model` | `/clear` starts a new session id; every id of the worker is recorded under its task |
+| `PreCompact` | `compact`: `trigger`; `peak` from the session log | |
+| `UserPromptSubmit` | `busy`: `busy` | |
+| `Stop` | `busy`: `idle` | Shared with H4: one program; H4 decides first, and `idle` is written only when the turn really ends (not after an H4 block). A failed write never changes H4's answer |
+| `StopFailure` | `busy`: `idle` with `error` (an enum word) | The turn ended on an API error |
+| `SessionEnd` | `peak` from the session log; `busy`: `ended` with `reason` | |
+
+Billing kind: `subscription` when the status-line input has `rate_limits`, `api` when
+`ANTHROPIC_API_KEY` is set in the session's environment (the key itself is never written), else
+`unknown`. Peak: the larger of the highest status-line value and the session-log value
+(`input + cache_read + cache_creation` tokens of an assistant entry; T02). Compactions: the larger
+of the `PreCompact` count and the `compact_boundary` lines in the log. `usage.summary(records,
+task)` gives these per session id and per task, for `wf render score` (T22).
+
+### The side file
+
+- **Where:** `<records>/usage/<task>.jsonl` (spec §2.4). The records repo's `.gitignore` lists
+  `usage/` (core, C9), so it never causes a records commit.
+- **Format:** one JSON object per line: `ts` (UTC, seconds, `Z`), `task`, `session`, `kind`,
+  `actor` (from `FLOWBOOK_ACTOR`) and the fields above. Numbers, ids and short enum words only,
+  never prompt or output text. A torn last line is skipped by readers; the next write starts a
+  new line.
+- **Who writes:** only the usage hooks, run by Claude Code itself, each line with one `os.write`
+  on a file opened with `O_APPEND`, mode 0600. They take no records lock and run no write
+  protocol. The hook creates `usage/` but never the records folder itself.
+- **Not part of the record:** nothing folds it, it has no hash chain, and no guard reads it.
+- **Agents cannot write it.** It sits inside the records folder, which the enforcement hooks
+  protect from every tool call (rule 3). The usage hooks are not tool calls, so PreToolUse never
+  judges them and no path rule changed. `tests/test_usage_hooks.py` checks that an agent's
+  `Write` and `echo >>` to the side file are denied.
+
+### The manager turn-end guard
+
+The manager may not end a turn while a task is `running` and no watcher runs: nothing would wake
+it when a worker stops. Tasks at a gate or `blocked` wait for the human, so they do not count.
+
+**It is a reminder, not a barrier.** It stops a manager that forgot the watcher. It does not
+stop a manager that means to end its turn. A manager can get past it in these ways:
+
+- **Stop twice.** It blocks only once; the second try ends the turn (this is on purpose, so it
+  never loops).
+- **Write the off marker itself.** Manager sessions have no enforcement hooks, so the manager can
+  create `<records>/usage/guard-off/<session id>` with any tool.
+- **Start a fake watcher.** Any process of the same user whose command line looks like a watcher
+  counts, for example `python3 -m flowbook.adapters.watch` that waits on nothing, or a script
+  saved as `.../flowbook/adapters/watch.py`. With `--prefix`, it must also name the prefix.
+- **Type the off sentence into its own pane.** The prompt hook cannot tell who typed a prompt
+  (see below), so a program that sends text into the manager's pane counts as the human.
+- **Start without the settings.** The guard exists only in a session started with the manager
+  settings below.
+
+- **Blocks once.** On the second try (`stop_hook_active`), the turn ends with a message. No loop.
+- **A watcher runs** means a Python process of the same user that runs `-m
+  flowbook.adapters.watch` (also `-Im`, `-mflowbook.adapters.watch`) or
+  `.../flowbook/adapters/watch.py` (read from `ps`). The manager skill runs the watcher in the
+  foreground, which ends before any turn end; so this counts a watcher started in the
+  background, which wakes the manager when it exits.
+- **This project's watcher only, with `--prefix`.** The watcher's command line does not name a
+  project, but it names the workers: `--prefix <p>` (for example `fb-`) and `--agent`, `--seen`
+  or `--since` with a worker name. When the manager settings are made with `--prefix <p>`, only a
+  watcher with `--prefix <p>` exactly, or with an `--agent`, `--seen` or `--since` name that
+  starts with `<p>`, counts. Without `--prefix`, any watcher counts, also one of another project
+  (a known gap). Two projects that share a prefix are not told apart either.
+- **Skips worker sessions:** a session whose `FLOWBOOK_ACTOR` is set and does not start with
+  `manager:` is never guarded.
+- **Off for one session:** the human types the sentence `guard off for this session` as the
+  whole prompt (letter case and extra spaces do not matter; nothing else may be in the prompt).
+  It is a sentence the prompt hook catches, not a `flowbook` command: in a shell it does nothing.
+  The hook marks that session id in `<records>/usage/guard-off/` and blocks the prompt, so no
+  model turn is spent. `guard on for this session`, `/clear` or a new session turns it on again.
+  The block message the model sees does not quote the sentence; it says that only the human may
+  switch the guard off.
+- **Who typed it:** the hook keeps the switch to the human as far as its input allows. It ignores
+  worker sessions (`FLOWBOOK_ACTOR`), and it reacts only to a prompt. Claude Code's prompt hook
+  input has the session id, the folder, the permission mode and the prompt text, but nothing
+  that says who typed it. So it cannot tell the human's typing from text a program sends into the
+  pane (a Herdr `send`, `tmux send-keys`, a pasted line). It also cannot stop the manager agent
+  from writing the marker file itself.
+- **Fails open, not silent:** if it cannot read the records or `ps`, the turn ends with a short
+  message that names only the error's type. The off switch never creates the records folder.
+
+How the guard reaches the manager: `--settings` reaches only workers Flowbook starts, so the
+human starts the manager with it. Nothing in `~/.claude` changes:
+
+    s="$(python3 -m flowbook.hooks.settings manager --project <main checkout> --prefix <p>)" \
+      && claude --settings "$s"
+
+Use the same `<p>` as the watcher's `--prefix`. Any bad input (a missing project or config, an
+unknown option, a bad prefix) prints one line on stderr, nothing on stdout, and exits 2. The `&&`
+matters: `claude --settings "$(...)"` alone would start the manager with empty settings, and so
+with no guard, after an error.
+
+`settings.manager_settings(project)` returns the same object: `Stop` runs
+`<USAGE_RUN_PY> manager-stop --project <dir> --records <dir> [--prefix <p>]`, `UserPromptSubmit`
+runs `manager-prompt` with the same words.
 
 ## Evasion forms that are blocked
 
@@ -179,6 +301,7 @@ Names in brackets are the findings of the independent review (round 2).
 | **Tool inputs with other field names** (NS10, what is left) | a bare file name (`app.py`) is checked in `file_path` and `notebook_path`; in an unknown field only a value with `/`, `~` or a leading `.` counts as a path |
 | **Approvals** (NN3) | an approval is used up when the hook lets the call through, even if Claude Code's own permission prompt then stops it. One approval covers one call text, which may name the build twice |
 | **The turn report** (NN4) | H4 accepts any text after `STATUS:`, and lets the second try end |
+| **The usage side file and the turn-end guard** (T29) | They fail open: a broken hook writes nothing. The numbers come from Claude Code's own hook inputs and are not checked. The guard is a reminder, not a barrier: stopping twice, writing the off marker (manager sessions have no enforcement hooks), a fake watcher, or text sent into the manager's pane all get past it (see "The manager turn-end guard") |
 | **Locking folders** (NN5) | `chmod 000 .`: it stops work, it does not change records |
 | **Network by other means** | `nc`, `openssl s_client`, `osascript`, `open <url>`, a GET with side effects, also through WebFetch |
 | **A shell that reads the text another way** | `dash`, `fish`, `csh`: the reader follows bash and zsh |
