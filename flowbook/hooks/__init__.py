@@ -9,6 +9,8 @@ A guard against mistakes and plain attempts, not a barrier (decision M2-9, docs/
 - `flowbook human` without a one-time code, decision M2-1 (rule_human.py)
 - writes into protected places (rule_paths.py, rule_trees.py)
 
-Delivered per worker with `claude --settings` (settings.py); run by run.py. Claude Code is named
+T29 adds the usage and lifecycle hooks (usage.py) and the manager turn-end guard (guard.py),
+which fail open (usage_run.py). Delivered per worker with `claude --settings` (settings.py);
+enforcement hooks run by run.py. Claude Code is named
 only in this package and its docs (docs/hooks.md).
 """

@@ -95,7 +95,7 @@ class WorkerSettings(unittest.TestCase):
                                      python="/usr/bin/python3", authority=AUTH,
                                      records="/p/home/.flowbook/records",
                                      paid_builds=["make deploy*"], settings_file="/s/T7.json")
-        self.assertEqual(set(s), {"hooks"})
+        self.assertEqual(set(s), {"hooks", "statusLine"})      # T29 adds the status line
         pre_ = s["hooks"]["PreToolUse"]
         self.assertEqual(pre_[0]["matcher"], "*")
         cmd = pre_[0]["hooks"][0]["command"]

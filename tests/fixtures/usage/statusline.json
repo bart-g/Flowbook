@@ -1,0 +1,75 @@
+{
+ "session_id": "2e9b5add-768d-4a85-9437-b7ca94157ce9",
+ "transcript_path": "/Users/u/.claude/projects/-private-tmp-claude-501-s-777815405530-scratchpad-spike-repo/2e9b5add-768d-4a85-9437-b7ca94157ce9.jsonl",
+ "cwd": "/tmp/scratch/spike-repo",
+ "scratchpad_dir": "/tmp/scratch",
+ "prompt_id": "e744c256-a0fc-47f8-9df2-3a0f0b8ab01a",
+ "effort": {
+  "level": "medium"
+ },
+ "session_name": "PONG reply test",
+ "model": {
+  "id": "claude-haiku-5-5",
+  "display_name": "Haiku 5.5"
+ },
+ "workspace": {
+  "current_dir": "/tmp/scratch/spike-repo",
+  "project_dir": "/tmp/scratch/spike-repo",
+  "added_dirs": []
+ },
+ "version": "2.1.337",
+ "output_style": {
+  "name": "default"
+ },
+ "cost": {
+  "total_cost_usd": 0.0036425100000000003,
+  "total_duration_ms": 32091,
+  "total_api_duration_ms": 1821,
+  "total_lines_added": 0,
+  "total_lines_removed": 0
+ },
+ "context_window": {
+  "total_input_tokens": 40624,
+  "total_output_tokens": 5,
+  "context_window_size": 1000000,
+  "current_usage": {
+   "input_tokens": 2,
+   "output_tokens": 5,
+   "cache_creation_input_tokens": 16361,
+   "cache_read_input_tokens": 24261
+  },
+  "used_percentage": 4,
+  "remaining_percentage": 96
+ },
+ "exceeds_200k_tokens": false,
+ "prompt_cache": {
+  "warm": true,
+  "caching_observed": true,
+  "ttl": "1h",
+  "expires_at": 1796634252,
+  "requests": 1,
+  "misses": 0,
+  "expected_rebuilds": 0,
+  "hit_ratio": 0.597208546671918,
+  "cache_write_tokens": 16361,
+  "miss_recache_tokens": 0,
+  "last_miss_at": null,
+  "last_miss_cause": null,
+  "miss_causes": {},
+  "recache_tokens_if_cold": 40624
+ },
+ "fast_mode": false,
+ "thinking": {
+  "enabled": true
+ },
+ "rate_limits": {
+  "five_hour": {
+   "used_percentage": 10,
+   "resets_at": 1796647800
+  },
+  "seven_day": {
+   "used_percentage": 8,
+   "resets_at": 1796986800
+  }
+ }
+}

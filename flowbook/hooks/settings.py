@@ -16,7 +16,13 @@ import shlex
 import sys
 
 RUN_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run.py")
+USAGE_RUN_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usage_run.py")
 TIMEOUT_S = 30      # Claude Code's limit; the hook denies on its own after entry.DEADLINE_S
+USAGE_TIMEOUT_S = 10    # usage hooks and the guard fail open; a slow one must not hold a turn
+# Claude Code hook event -> usage_run.py event (T29); the status line is `status`.
+USAGE_HOOKS = (("SessionStart", "session-start"), ("PreCompact", "pre-compact"),
+               ("UserPromptSubmit", "prompt"), ("StopFailure", "stop-failure"),
+               ("SessionEnd", "session-end"))
 
 
 def _from_config(project):
@@ -26,11 +32,16 @@ def _from_config(project):
     return authority, records.settings(cfg, project)
 
 
+def _hook(cmd, timeout=TIMEOUT_S):
+    return [{"type": "command", "timeout": timeout, "command": shlex.join(cmd)}]
+
+
 def worker_settings(task, project, worktrees, python=None, authority=None, records=None,
-                    staging=None, paid_builds=(), approvals=None, settings_file=None):
-    """The settings object: PreToolUse for every tool and Stop (H4). `python` must be 3.11 or
-    later (default: the running one). Missing `authority`/`records` are read from the project
-    config now."""
+                    staging=None, paid_builds=(), approvals=None, settings_file=None, usage=True):
+    """The settings object: PreToolUse for every tool and Stop (H4), and with `usage` (T29) the
+    status line and the usage and lifecycle hooks, which write `<records>/usage/<task>.jsonl`;
+    the Stop command then also records the busy state. `python` must be 3.11 or later (default:
+    the running one). Missing `authority`/`records` are read from the project config now."""
     python = python or sys.executable
     if authority is None or records is None:
         a, rs = _from_config(project)
@@ -54,11 +65,78 @@ def worker_settings(task, project, worktrees, python=None, authority=None, recor
         argv += ["--approvals", approvals]
     if settings_file:
         argv += ["--settings-file", settings_file]
-    hook = lambda cmd: [{"type": "command", "timeout": TIMEOUT_S,  # noqa: E731
-                         "command": shlex.join(cmd)}]
-    return {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": hook(argv)}],
-                      "Stop": [{"hooks": hook([python, "-I", "-S", "-B", RUN_PY, "stop"])}]}}
+    stop = [python, "-I", "-S", "-B", RUN_PY, "stop"]
+    out = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": _hook(argv)}]}}
+    if usage:
+        tail = ["--task", task, "--records", records]
+        stop += tail
+        run = lambda event: [python, "-I", "-S", "-B", USAGE_RUN_PY, event, *tail]  # noqa: E731
+        out["statusLine"] = {"type": "command", "command": shlex.join(run("status"))}
+        for key, event in USAGE_HOOKS:
+            out["hooks"][key] = [{"hooks": _hook(run(event), USAGE_TIMEOUT_S)}]
+    out["hooks"]["Stop"] = [{"hooks": _hook(stop)}]
+    return out
+
+
+def manager_settings(project, python=None, records=None, prefix=None):
+    """The manager's settings (T29): the turn-end guard on Stop, and its off/on switch on
+    UserPromptSubmit. Passed with `claude --settings` when the manager session starts. With
+    `prefix` (the workers' name prefix) only a watcher of this project's workers counts."""
+    from .guard import PREFIX_RE
+    python = python or sys.executable
+    if prefix is not None and not PREFIX_RE.fullmatch(prefix):
+        raise ValueError(f"--prefix {prefix!r} must match {PREFIX_RE.pattern}")
+    if records is None:
+        records = _from_config(project)[1].path
+    tail = ["--project", project, "--records", records] + (["--prefix", prefix] if prefix else [])
+    run = lambda event: [python, "-I", "-S", "-B", USAGE_RUN_PY, event, *tail]  # noqa: E731
+    return {"hooks": {"Stop": [{"hooks": _hook(run("manager-stop"), USAGE_TIMEOUT_S)}],
+                      "UserPromptSubmit": [{"hooks": _hook(run("manager-prompt"),
+                                                           USAGE_TIMEOUT_S)}]}}
 
 
 def worker_settings_json(*args, **kw):
     return json.dumps(worker_settings(*args, **kw), indent=2) + "\n"
+
+
+PROG = "flowbook.hooks.settings"
+
+
+class _UsageError(Exception):
+    pass
+
+
+def _main(argv, stdout=None, stderr=None):
+    """`python3 -m flowbook.hooks.settings manager --project <dir> [--records <dir>]
+    [--prefix <p>]`: print the manager's settings JSON, for `claude --settings "$(...)"`.
+    Any bad input prints one line on stderr, nothing on stdout, and exits 2."""
+    import argparse
+    stdout, stderr = stdout or sys.stdout, stderr or sys.stderr
+
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):
+            raise _UsageError(message)
+
+    p = Parser(prog=PROG, add_help=False)
+    p.add_argument("who", choices=("manager",))
+    p.add_argument("--project", required=True)
+    p.add_argument("--records", help="the records folder (default: from the project config)")
+    p.add_argument("--prefix", help="the workers' name prefix, as given to the watcher")
+    try:
+        a = p.parse_args(argv)
+        project = os.path.abspath(a.project)
+        if not os.path.isdir(project):
+            raise _UsageError(f"--project {project} is not a folder")
+        records = os.path.abspath(a.records) if a.records else None
+        text = json.dumps(manager_settings(project, records=records, prefix=a.prefix),
+                          indent=2) + "\n"
+    except Exception as e:        # noqa: BLE001 - one line, never a traceback (N8)
+        msg = " ".join(str(e).split()) or type(e).__name__
+        stderr.write(f"{PROG}: error: {msg[:300]}\n")
+        return 2
+    stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))
