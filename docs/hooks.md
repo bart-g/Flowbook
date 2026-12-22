@@ -94,8 +94,14 @@ the file to write.
 
 Per worker, never through `~/.claude`, never through Herdr's Claude integration (G1 decision 9).
 Decision M2-10: the backend adapter gets **one dedicated input for hook settings**. It accepts
-only what the builder below made, and passes it inline itself. That adapter change is a separate
-task; this section is its contract.
+only what the builder below made, and passes it inline itself. The Herdr adapter does this with
+`spawn(..., task=<id>, hook_settings=<text>)`, both required; the check is `check_hook_settings`
+in `flowbook/adapters/guards.py` (task HSI). `--settings` is no longer a native arg there. The
+check rebuilds the text with the Python that runs Flowbook and with authority, records and staging
+read from the project config, and refuses any difference. `--task`, `--project` (when `spawn` gets
+`repo`) and `--worktree` must be the worker's; `--approvals` is absent or the project's own folder.
+The paid-build patterns have no key in the config yet, so the adapter cannot check them: the
+manager passes the patterns the human named (`skills/manager/backend.md`).
 
 ### What the builder returns
 

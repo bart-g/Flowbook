@@ -44,6 +44,7 @@ PLACEHOLDERS = {
     "n": "1", "words": "yes", "text": "kept", "gate": "plan", "action": "approve",
     "code": "ABC123", "name": "m1", "project": "proj", "next": "--seen proj-a:12:gate:w1:p1 --agent proj-b:w2:p2",
     "model": "haiku", "workspace": "w2", "worker-skill-folder": ROOT, "message": "hello",
+    "paid-builds": '"make deploy*"',
 }
 
 
@@ -203,9 +204,9 @@ class BackendCalls(unittest.TestCase):
         env = agent["env"]
         self.assertEqual((env["FLOWBOOK_ACTOR"], env["FLOWBOOK_AGENT"]), ("worker:proj-t1", "1"))
         self.assertIn("haiku", agent["args"])
-        settings = agent["args"][agent["args"].index("--settings") + 1]
-        with open(settings, encoding="utf-8") as f:
-            self.assertIn("pre-tool-use --task T1", f.read())       # the worker has the hooks
+        settings = agent["args"][agent["args"].index("--settings") + 1]    # inline (M2-10)
+        self.assertIn("pre-tool-use --task T1", settings)            # the worker has the hooks
+        self.assertIn("--paid-build 'make deploy*'", settings)       # N7: H2 gets its patterns
         self.run_block(self.find(".send("), fake, self.places)
         self.assertIn("hello", fake.panes[agent["pane"]]["screen"])
         out = self.run_block(self.find(".steer("), fake, self.places)

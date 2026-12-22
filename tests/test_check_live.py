@@ -20,10 +20,12 @@ from t05_fixtures import FIXTURE
 
 from flowbook import live, ops
 from flowbook import records as R
-from flowbook.adapters import Unavailable, herdr_view
+from flowbook.adapters import Unavailable, herdr_read
 from flowbook.adapters.herdr import HerdrBackend, HerdrError
 from flowbook.adapters.herdr_fake import FakeHerdr
 from flowbook.verbs import check
+
+import adapter_fixture as F
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,7 +72,8 @@ class World(unittest.TestCase):
     def spawn(self, name, task=None, path=None):
         path = path or self.wt[task]
         ws = self.ws.get(task) or self.open_workspace(path, name)
-        return self.b.spawn(name, model="haiku", actor=f"worker:{name}", workspace=ws, path=path)
+        return self.b.spawn(name, model="haiku", actor=f"worker:{name}", workspace=ws, path=path,
+                            **F.start(path, task or "T9"))
 
     def write_events(self, at=None):
         """The release events as a recorder would write them; `at`: the time of each, in epoch s."""
@@ -96,7 +99,7 @@ class World(unittest.TestCase):
         return code, out.getvalue()
 
     def view(self, repos, events_path):
-        return herdr_view.live_view(repos, events_path, backend=HerdrBackend(self.fake, poll_s=0))
+        return herdr_read.live_view(repos, events_path, backend=HerdrBackend(self.fake, poll_s=0))
 
     def report(self):
         return live.collect(Path(self.root), self.cfg, self.view, self.events)
@@ -348,7 +351,7 @@ class ReadOnly(World):
         self.assertEqual(before, self.tree(records))
         self.assertEqual(state, self.fake_state())
         used = {m for m, _ in self.fake.calls[n:]}
-        self.assertLessEqual(used, set(herdr_view.READ_METHODS))
+        self.assertLessEqual(used, {"ping", "session.snapshot", "worktree.list"})
         self.assertFalse(any(p.get("trust_repository") for _, p in self.fake.calls[n:]))
 
 
@@ -574,7 +577,7 @@ class Cli(unittest.TestCase):
                          r.stdout + r.stderr)
 
     def test_the_backend_view_is_found_by_discovery(self):
-        self.assertIs(herdr_view.live_view, live.find_view())
+        self.assertIs(herdr_read.live_view, live.find_view())
 
 
 if __name__ == "__main__":

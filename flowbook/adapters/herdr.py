@@ -23,10 +23,11 @@ import socket
 import time
 
 from flowbook.adapters.guards import (ACTOR_RE, KINDS, MODEL_RE, NAME_RE, Refused, check, check_args,
-                                      check_branch, check_text, classify_screen, inbox_dir)
+                                      check_branch, check_text, classify_screen, hook_args,
+                                      inbox_dir)
 
 __all__ = ["CAPABILITIES", "DOORBELL", "HerdrBackend", "HerdrError", "Refused", "SocketTransport",
-           "Unreachable", "classify_screen", "inbox_dir", "socket_path"]
+           "Unreachable", "classify_screen", "error_of", "inbox_dir", "socket_path"]
 
 MIN_PROTOCOL = 22
 TESTED_PROTOCOL = 22
@@ -40,8 +41,7 @@ DOORBELL = "[flowbook] New message for you in {path} - read it, then go on."
 
 
 def _cap(can, note, tested=True, policy=None):
-    entry = {"can": can, "tested": tested, "note": note}
-    return dict(entry, policy=policy) if policy else entry
+    return dict({"can": can, "tested": tested, "note": note}, **{"policy": policy} if policy else {})
 
 
 # What Herdr can do for Flowbook; "policy" says where the adapter chooses not to use a feature.
@@ -81,9 +81,14 @@ class HerdrError(Exception):
 
 class Unreachable(HerdrError):
     """No usable answer: the server is down, the socket dropped, or the reply was bad."""
-
     def __init__(self, message):
         super().__init__("unreachable", message)
+
+
+def error_of(err):
+    """The HerdrError of a reply's `error`: an object with a code, or a plain string, or empty."""
+    err = err if isinstance(err, dict) else {"message": "" if err is None else str(err)}
+    return HerdrError(str(err.get("code") or "error"), str(err.get("message") or ""))
 
 
 def socket_path(session=None):
@@ -122,9 +127,7 @@ class SocketTransport:
         if not isinstance(msg, dict) or msg.get("id") != req["id"]:
             raise Unreachable(f"{method}: reply id does not match the request id {req['id']}")
         if "error" in msg:
-            err = msg["error"] or {}
-            err = err if isinstance(err, dict) else {"message": str(err)}
-            raise HerdrError(err.get("code", "error"), err.get("message", ""))
+            raise error_of(msg["error"])
         return msg.get("result") or {}
 
 
@@ -143,7 +146,7 @@ class HerdrBackend:
         return self.t.call(method, params, timeout) if timeout else self.t.call(method, params)
 
     @staticmethod
-    def _view(agent):
+    def view(agent):
         state = agent.get("agent_status", "unknown")
         return {"name": agent.get("name"), "state": FROM_HERDR.get(state, state),
                 "pane": agent.get("pane_id"), "workspace": agent.get("workspace_id"),
@@ -184,19 +187,17 @@ class HerdrBackend:
                         "tested": proto == TESTED_PROTOCOL}
         return self.checked
 
-    def spawn(self, name, *, model, actor, repo_workspace=None, repo=None, branch=None, base=None,
-              path=None, workspace=None, args=(), kind="claude", timeout_s=60):
-        """Start agent `name` in a new pane: in a new worktree, or in an existing `workspace`.
-
-        `args` follow the allow-list in guards.py. The worktree's bare root pane stays open and
-        never hosts an agent: closing a workspace's last pane closes the workspace (T14 live).
-        """
+    def spawn(self, name, *, model, actor, task, hook_settings, repo_workspace=None, repo=None,
+              branch=None, base=None, path=None, workspace=None, args=(), kind="claude", timeout_s=60):
+        """Start agent `name` for `task` in a new pane: in a new worktree, or in an existing
+        `workspace`. It always gets `hook_settings`, the only settings (M2-10, guards.py). The bare
+        root pane stays and never hosts an agent: closing a workspace's last pane closes it."""
         check(NAME_RE, name, "bad_name", "agent name")
         check(ACTOR_RE, actor, "bad_actor", "actor (<kind>:<id>)")
         check(MODEL_RE, model, "bad_model", "model")
         if kind not in KINDS:
             raise Refused("bad_kind", f"kind {kind!r} must be one of {KINDS}")
-        argv = ["--model", model] + check_args(args)
+        argv = ["--model", model] + hook_args(hook_settings, path, task, repo) + check_args(args)
         if not START_TIMEOUT_S[0] < timeout_s <= START_TIMEOUT_S[1]:
             raise Refused("bad_timeout", f"timeout_s must be more than {START_TIMEOUT_S[0]} and at "
                                          f"most {START_TIMEOUT_S[1]}")
@@ -244,7 +245,7 @@ class HerdrBackend:
                 if e.code != "agent_not_found":
                     raise
                 raise Refused("not_ready", f"agent {name} exited while it started") from None
-            view = self._view(agent)
+            view = self.view(agent)
             if not agent.get("launch_pending") and view["state"] in TURN_ENDED:
                 return view
             if view["state"] == "agent_waiting_input" or time.monotonic() >= deadline:
@@ -276,7 +277,7 @@ class HerdrBackend:
             if e.code in ("agent_prompt_stalled", "timeout"):
                 return dict(self.status(name), timed_out=e.code == "timeout")
             raise
-        return self._gone_after(self._view(r["agent"]))
+        return self._gone_after(self.view(r["agent"]))
 
     def control(self, name, key):
         """One control key (interrupt or escape). Never Enter, arrows, digits or text."""
@@ -303,7 +304,7 @@ class HerdrBackend:
             if e.code == "agent_not_found":
                 return {"name": name, "state": "gone"}
             raise
-        return dict(self._gone_after(self._view(r["agent"])), timed_out=False)
+        return dict(self._gone_after(self.view(r["agent"])), timed_out=False)
 
     def read(self, name, lines=40):
         """The visible screen. `text` is None when the reply has no text."""
@@ -313,7 +314,7 @@ class HerdrBackend:
 
     def status(self, name):
         try:
-            return self._view(self._call("agent.get", target=name)["agent"])
+            return self.view(self._call("agent.get", target=name)["agent"])
         except HerdrError as e:
             if e.code == "agent_not_found":
                 return {"name": name, "state": "gone"}

@@ -15,7 +15,7 @@ import threading
 import unittest
 
 from flowbook.adapters import herdr as H
-from flowbook.adapters import herdr_events as E
+from flowbook.adapters import herdr_read as E
 from flowbook.adapters import watch as W
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -45,7 +45,7 @@ class LiveWatch(L.Lab):
             try:
                 cls.b.spawn("fw", repo_workspace=cls.ws, branch=PREFIX + "w", base="main",
                             path=path, model="haiku", actor="worker:fw",
-                            args=["--permission-mode", "default"])
+                            args=["--permission-mode", "default"], **cls.hooks(path))
             except H.Refused as e:
                 if e.code != "trust_dialog":
                     raise
@@ -57,7 +57,7 @@ class LiveWatch(L.Lab):
 
     def watch(self, **kw):
         """Run the watcher in a thread; return (thread, result holder)."""
-        ops = E.HerdrEvents(H.HerdrBackend(H.SocketTransport(self.sock)))
+        ops = E.Reader(H.HerdrBackend(H.SocketTransport(self.sock)))
         out = {}
         w = W.Watcher(ops, prefixes=("fw",), poll_s=5, down_s=30, **kw)
         th = threading.Thread(target=lambda: out.update(w.run()), daemon=True)

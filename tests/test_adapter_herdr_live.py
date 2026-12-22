@@ -18,6 +18,9 @@ import unittest
 import uuid
 
 from flowbook.adapters import herdr as H
+from flowbook.hooks import settings
+
+import adapter_fixture as F
 
 LIVE = bool(os.environ.get("HERDR_ENV")) and os.environ.get("FLOWBOOK_LIVE_HERDR") == "1"
 CLAUDE = LIVE and os.environ.get("FLOWBOOK_LIVE_CLAUDE") == "1"
@@ -57,8 +60,13 @@ class Lab(unittest.TestCase):
         os.makedirs(cls.repo)
         git("init", "-q", "-b", "main", cwd=cls.repo)
         with open(os.path.join(cls.repo, ".gitignore"), "w") as f:
-            f.write(".flowbook/staging/\n")
-        git("add", ".gitignore", cwd=cls.repo)
+            f.write(".flowbook/staging/\n.flowbook/records/\n")
+        # spawn needs hook settings (HSI S1), read from a Flowbook config (S2): a minimal one
+        for name, text in (("config.toml", F.CONFIG), ("work.md", "work\n")):
+            os.makedirs(os.path.join(cls.repo, ".flowbook"), exist_ok=True)
+            with open(os.path.join(cls.repo, ".flowbook", name), "w") as f:
+                f.write(text)
+        git("add", ".gitignore", ".flowbook", cwd=cls.repo)
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init",
             cwd=cls.repo)
         ws = cls.t.call("workspace.create", {"cwd": cls.repo, "label": PREFIX + "main", "focus": False})
@@ -103,6 +111,11 @@ class Lab(unittest.TestCase):
             with open(out, "a") as f:
                 for row in cls.record:
                     f.write(json.dumps(row) + "\n")
+
+    @classmethod
+    def hooks(cls, path, task="T14"):
+        """spawn keywords: the task and Flowbook's hook settings for a worker at `path`."""
+        return {"task": task, "hook_settings": settings.worker_settings_json(task, cls.repo, [path])}
 
     def rec(self, case, **data):
         self.record.append({"case": case, "session": self.session, **data})
@@ -165,19 +178,30 @@ class LiveClaude(Lab):
             for i in range(1500):
                 f.write(f"Line {i}: the quick brown fox jumps over the lazy dog, item {i * 7}.\n")
         allow = [f"Bash(bash {r}/hang.sh)", f"Bash(bash {r}/die.sh)", f"Read(/{r}/**)"]
-        cls.settings = os.path.join(r, "settings.json")
-        with open(cls.settings, "w") as f:
-            json.dump({"permissions": {"allow": allow}}, f)
-        cls.compact_settings = os.path.join(r, "compact.json")
-        with open(cls.compact_settings, "w") as f:
-            json.dump({"permissions": {"allow": allow}, "autoCompactWindow": 60000,
-                       "env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "60000"}}, f)
+        # The adapter takes no free-form settings (M2-10), so the lab's settings are project
+        # settings committed in its own scratch repo: main for every worker, and a branch with a
+        # small compaction window for test_09.
+        cls.commit_settings("main", {"permissions": {"allow": allow}})
+        cls.commit_settings(PREFIX + "compact", {
+            "permissions": {"allow": allow}, "autoCompactWindow": 60000,
+            "env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "60000"}})
         cls.ids = {}
 
-    def args(self, name, settings=None):
+    @classmethod
+    def commit_settings(cls, branch, settings):
+        if branch != "main":
+            git("checkout", "-q", "-b", branch, "main", cwd=cls.repo)
+        os.makedirs(os.path.join(cls.repo, ".claude"), exist_ok=True)
+        with open(os.path.join(cls.repo, ".claude", "settings.json"), "w") as f:
+            json.dump(settings, f)
+        git("add", ".claude/settings.json", cwd=cls.repo)
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m",
+            "lab settings", cwd=cls.repo)
+        git("checkout", "-q", "main", cwd=cls.repo)
+
+    def args(self, name):
         self.ids[name] = str(uuid.uuid4())
-        return ["--permission-mode", "default", "--settings", settings or self.settings,
-                "--session-id", self.ids[name]]
+        return ["--permission-mode", "default", "--session-id", self.ids[name]]
 
     def screen(self, name):
         return self.b.read(name)["text"]
@@ -190,7 +214,7 @@ class LiveClaude(Lab):
         path = os.path.join(self.root, "wt", "a")
         with self.assertRaises(H.Refused) as cm:
             self.b.spawn("fa", repo_workspace=self.ws, branch=PREFIX + "a", base="main", path=path,
-                         model="haiku", actor="worker:fa", args=self.args("fa"))
+                         model="haiku", actor="worker:fa", args=self.args("fa"), **self.hooks(path))
         self.assertEqual(cm.exception.code, "trust_dialog")
         shown = self.screen("fa")
         self.assertEqual(H.classify_screen(shown), "trust")
@@ -273,12 +297,15 @@ class LiveClaude(Lab):
 
     def test_08_claude_dies_mid_turn_and_its_pane_is_not_reused(self):
         ws = self.a["workspace"]
-        fb = self.b.spawn("fb", workspace=ws, model="haiku", actor="worker:fb", args=self.args("fb"))
+        path = self.a["path"]
+        fb = self.b.spawn("fb", workspace=ws, model="haiku", actor="worker:fb", args=self.args("fb"),
+                          path=path, **self.hooks(path))
         r = self.b.send("fb", f"Use the Bash tool to run exactly: bash {self.root}/die.sh", timeout_s=60)
         status_right_after = self.b.status("fb")["state"]
         dead = self.t.call("pane.read", {"pane_id": fb["pane"], "source": "visible", "lines": 8})
         left = dead.get("read", dead)["text"]
-        again = self.b.spawn("fb", workspace=ws, model="haiku", actor="worker:fb", args=self.args("fb2"))
+        again = self.b.spawn("fb", workspace=ws, model="haiku", actor="worker:fb", args=self.args("fb2"),
+                             path=path, **self.hooks(path))
         self.assertNotEqual(again["pane"], fb["pane"])
         d = self.b.send("fb", "Use the Bash tool to run exactly: touch probe2.txt . Nothing else.",
                         timeout_s=120)
@@ -297,8 +324,9 @@ class LiveClaude(Lab):
 
     def test_09_auto_compaction(self):
         path = os.path.join(self.root, "wt", "c")
-        fc = self.b.spawn("fc", repo_workspace=self.ws, branch=PREFIX + "c", base="main", path=path,
-                          model="haiku", actor="worker:fc", args=self.args("fc", self.compact_settings))
+        fc = self.b.spawn("fc", repo_workspace=self.ws, branch=PREFIX + "c", base=PREFIX + "compact",
+                          path=path, model="haiku", actor="worker:fc", args=self.args("fc"),
+                          **self.hooks(path))
         type(self).c = fc
         states = []
         for i in range(3):
