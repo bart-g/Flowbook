@@ -586,7 +586,9 @@ number of folders. A raise from a trigger is written by the CLI with `trigger` s
 | `approval` | Each run needs a one-use human approval (hook H2). |
 | `agent` | Agents may do it. Opt-in per project (D5). |
 
-Default: as above. Authority does not depend on level.
+Default: as above. Authority does not depend on level. Hook H2 takes the commands that count as
+paid builds from the key `paid_builds` (§6.5) of the project config and of the task's pinned config
+together, read when the worker is started; with no pattern in either it does nothing (decision M2-15).
 
 ### 6.5 Config schema
 
@@ -605,6 +607,7 @@ flows under `flows`. Unknown top-level keys are an error, so typos are caught.
 | `session` | string | no | `continue` | `continue` or `fresh` |
 | `approval` | object | no | — | `code_ttl_min` (30), `tty_timeout_s` (120) |
 | `data_rules` | list | no | core default | `{name, pattern}`: a Python regular expression. A hit refuses the write (§2.3 step 5). The core default holds generic patterns only (private key blocks, `password=`/`secret=`/`token=` followed by a long value). Packs add their own. |
+| `paid_builds` | list | no | `[]` | command patterns (strings) of the project's paid builds, for hook H2 (§6.4); at most 1,000 bytes each, 8,192 for the list as quoted in the hook command |
 | `pack` | object | no | — | adapter module paths: `source`, `code_host`, `verify`, `report`, `notify`; `skills_required[]` |
 | `flows` | object | yes | — | flow id → flow |
 

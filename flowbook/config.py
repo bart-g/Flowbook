@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,10 @@ STAGE_ID = re.compile(r"^[a-z][a-z0-9_-]*$")
 SESSIONS = ("continue", "fresh")
 AUTHORITY_VALUES = ("human", "outbox", "approval", "agent")
 AUTHORITY_KEYS = ("commit", "push", "open_change_request", "post", "paid_build")
+# `paid_builds` becomes words of a hook command. A command that is too long, or holds a NUL, cannot
+# start, and a hook that cannot start denies nothing. Bytes: one pattern; the list as quoted words.
+PAID_BUILD_MAX = 1000
+PAID_BUILDS_MAX = 8192
 PACK_ADAPTERS = ("source", "code_host", "verify", "report", "notify")
 
 
@@ -289,7 +294,7 @@ class _Validator:
     # top level
     def run(self, raw):
         top = ("version", "records", "levels", "raise_triggers", "authority", "budgets", "locks",
-               "session", "approval", "data_rules", "pack", "flows")
+               "session", "approval", "data_rules", "paid_builds", "pack", "flows")
         self.keys(raw, top, "")
         if self.typed(raw, "version", "int", "config", required=True) and raw["version"] != SCHEMA_VERSION:
             self.err("schema.value", "version", f"must be {SCHEMA_VERSION}")
@@ -313,6 +318,7 @@ class _Validator:
             self.enum(raw["session"], SESSIONS, "session")
         self.table(raw, "approval", "", {"code_ttl_min": "int", "tty_timeout_s": "int"})
         self.data_rules(raw)
+        self.paid_builds(raw)
         pack_spec = {k: "str" for k in PACK_ADAPTERS}
         pack_spec["skills_required"] = "strlist"
         self.table(raw, "pack", "", pack_spec)
@@ -398,6 +404,27 @@ class _Validator:
                     re.compile(rule["pattern"])
                 except re.error as exc:
                     self.err("data_rule.bad_pattern", f"{where}.pattern", str(exc))
+
+    def paid_builds(self, raw):
+        """Command patterns for hook H2 (spec 6.4). The core never reads what they name."""
+        if not self.typed(raw, "paid_builds", "strlist", "config"):
+            return
+        total = 0
+        for i, pattern in enumerate(raw["paid_builds"]):
+            where = f"paid_builds[{i}]"
+            size = len(pattern.encode("utf-8"))
+            total += len(f" --paid-build {shlex.quote(pattern)}".encode("utf-8"))
+            if size > PAID_BUILD_MAX:
+                self.err("schema.value", where,
+                         f"is {size} bytes long; a pattern may have at most {PAID_BUILD_MAX}")
+            elif "\0" in pattern:
+                self.err("schema.value", where, "must not hold a NUL character")
+            elif not pattern.strip() or pattern.strip().startswith("-"):
+                self.err("schema.value", where,
+                         f"{pattern!r} must start with the program that is run")
+        if total > PAID_BUILDS_MAX:
+            self.err("schema.value", "paid_builds", f"the list takes {total} bytes in the hook "
+                     f"command; at most {PAID_BUILDS_MAX} are allowed: use fewer or shorter patterns")
 
     def flow(self, fid, flow, levels):
         where = f"flows.{fid}"
