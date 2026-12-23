@@ -9,6 +9,7 @@ import unittest
 
 from flowbook.hooks import entry, settings, stop_status
 from hooks_fixture import DEFAULT_AUTHORITY as AUTH, FIXTURES, RUN_PY, HookBase, pre, run_hook
+from t05_fixtures import FixtureCase
 
 
 class Program(HookBase):
@@ -89,9 +90,11 @@ class RuleList(unittest.TestCase):
                                  "paid_build"])        # H2 last: it uses up an approval
 
 
-class WorkerSettings(unittest.TestCase):
+class WorkerSettings(FixtureCase):
+    """The builder always reads the project config (PBK), so the project is a real one."""
+
     def test_shape(self):
-        s = settings.worker_settings(task="T7", project="/p/home", worktrees=["/w/t7"],
+        s = settings.worker_settings(task="T7", project=str(self.project), worktrees=["/w/t7"],
                                      python="/usr/bin/python3", authority=AUTH,
                                      records="/p/home/.flowbook/records",
                                      paid_builds=["make deploy*"], settings_file="/s/T7.json")
@@ -101,7 +104,7 @@ class WorkerSettings(unittest.TestCase):
         cmd = pre_[0]["hooks"][0]["command"]
         self.assertIn(RUN_PY, cmd)
         for part in ("/usr/bin/python3 -I -S -B", "pre-tool-use", "--task T7",
-                     "--project /p/home", "--worktree /w/t7", "--authority commit=human",
+                     f"--project {self.project}", "--worktree /w/t7", "--authority commit=human",
                      "--records /p/home/.flowbook/records", "--paid-build 'make deploy*'",
                      "--settings-file /s/T7.json"):
             self.assertIn(part, cmd)
@@ -109,12 +112,13 @@ class WorkerSettings(unittest.TestCase):
         self.assertIn(" stop", stop)
 
     def test_quotes_paths(self):
-        s = settings.worker_settings(task="T7", project="/p/my home", worktrees=["/w/a b"],
+        project = self.project.rename(self.project.with_name("my home"))
+        s = settings.worker_settings(task="T7", project=str(project), worktrees=["/w/a b"],
                                      authority=AUTH, records="/p/my home/r")
-        self.assertIn("'/p/my home'", s["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        self.assertIn(f"'{project}'", s["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
 
     def test_json_text(self):
-        text = settings.worker_settings_json(task="T7", project="/p", worktrees=["/w"],
+        text = settings.worker_settings_json(task="T7", project=str(self.project), worktrees=["/w"],
                                              authority=AUTH, records="/p/r")
         self.assertEqual(json.loads(text)["hooks"]["Stop"][0]["hooks"][0]["type"], "command")
 
