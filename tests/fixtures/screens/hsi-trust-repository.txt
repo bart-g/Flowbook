@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ /tmp/scratch/my lab/repo
+ Opened from /tmp/scratch/my lab/wt a
+
+ Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel

@@ -24,12 +24,15 @@ print(HerdrBackend().spawn("<worker>", model="<model>", actor="worker:<worker>",
 EOF
 ```
 
-This makes the worktree and the branch, and starts the worker with Flowbook's hooks; it never
-starts one without them. Put the `workspace` and `pane` it prints into the note. To start a new
-worker in a worktree that exists, replace `repo`, `branch` and `base` with
-`workspace="<that workspace>"`.
+This makes the worktree and the branch, writes the worker's settings file and starts the worker
+with Flowbook's hooks; it never starts one without them. Never pass a settings file yourself. Put the `workspace` and `pane` it prints into the note. To start a new
+worker in a worktree that exists, replace `branch` and `base` with
+`workspace="<that workspace>"` and keep `repo`.
 
 - `bad_hook_settings`: pass the builder's text unchanged, from this block.
+- `line_too_long`: the start command is too long for the terminal; ask the human for shorter
+  paths.
+- `hook_file`: the settings file could not be written; tell the human the path it names.
 - `trust_dialog`: the worker waits at Claude's folder-trust question. Only the human answers it, in
   the workspace the refusal names. Note that workspace. After the answer the worker is idle: do not
   start it again, send it the first message.

@@ -94,14 +94,41 @@ the file to write.
 
 Per worker, never through `~/.claude`, never through Herdr's Claude integration (G1 decision 9).
 Decision M2-10: the backend adapter gets **one dedicated input for hook settings**. It accepts
-only what the builder below made, and passes it inline itself. The Herdr adapter does this with
+only what the builder below made, and writes it to a settings file itself (decision M2-14: Herdr
+types the start command into the pane, and macOS cuts a typed line at 1,024 bytes, so inline
+settings never reached Claude; HSI live check). The Herdr adapter does this with
 `spawn(..., task=<id>, hook_settings=<text>)`, both required; the check is `check_hook_settings`
 in `flowbook/adapters/guards.py` (task HSI). `--settings` is no longer a native arg there. The
 check rebuilds the text with the Python that runs Flowbook and with authority, records and staging
-read from the project config, and refuses any difference. `--task`, `--project` (when `spawn` gets
-`repo`) and `--worktree` must be the worker's; `--approvals` is absent or the project's own folder.
+read from the project config, and refuses any difference. `--task`, `--project` (`repo`, or the
+worktree's main checkout) and `--worktree` must be the worker's; `--approvals` is absent or the project's own folder.
 The paid-build patterns have no key in the config yet, so the adapter cannot check them: the
-manager passes the patterns the human named (`skills/manager/backend.md`).
+manager passes the patterns the human named (`skills/manager/backend.md`). Task PBK (decision
+M2-15) adds the key; the place to compare is marked `PBK (decision M2-15)` in `guards.py`.
+
+The settings file (`flowbook/adapters/hook_file.py`):
+
+- **Where:** `<records>/usage/settings/<agent name>-<tag>.json`, a new file for every start
+  (`<tag>`: 8 random hex digits), so two starts of one name never share or replace a file. The
+  records folder is protected (rule 3), and the hook command names the file with
+  `--settings-file`, which protects it on its own too. `usage/` is in the records repo's
+  `.gitignore`, so it is never committed. The records folder must exist (`flowbook init` makes
+  it, with its repo); the adapter makes only `usage/` and `usage/settings/`, and refuses when
+  either is a link or not a folder.
+- **What:** the builder's text, rebuilt by the adapter with `settings_file=<that file>`, never the
+  caller's object. Created exclusively (no link followed, no file replaced), mode 0600, in a
+  folder of mode 0700. A write error is refused with code `hook_file`.
+- **When:** after every check and the name check, right before `agent.start`. It is never read
+  back and never taken from a caller: `spawn` takes no settings path.
+- **Afterwards:** if the start fails, the file is removed. After a good start, the older files of
+  that name are removed; so a stopped worker's file stays, as a record of what it ran with, until
+  the next good start of that name. A crash between the write and the start can leave one file;
+  the next good start of that name removes it. A trust refusal keeps the file: the agent runs and
+  waits for the human.
+- **Project:** `--project` must be `repo` when `spawn` gets one; without `repo` (a start in an
+  existing workspace) it must be the main checkout of the git repo that holds the worktree.
+- **Start line:** `claude --model <m> --settings <file> <args>`. The adapter refuses
+  (`line_too_long`) a line over 768 bytes, quoted as a shell would get it: 1,024 less a margin.
 
 ### What the builder returns
 
@@ -157,11 +184,13 @@ Refuse to start the worker when any check fails; never start it without the hook
    `-I -S -B`, the script is exactly `settings.RUN_PY` (events `pre-tool-use`, `stop`) or
    `settings.USAGE_RUN_PY` (the usage events), and the event matches its key.
 3. `--task`, `--project` and every `--worktree` are the ones of the worker being started, and
-   `--settings-file` is absent (there is no file).
+   `--settings-file` is absent from the caller's text: the adapter alone chooses the file and
+   adds `--settings-file <file>` when it rebuilds the text it writes.
 4. `shlex.join(shlex.split(command)) == command`, so nothing follows the hook command (no `;`,
    `|` or `&&`).
-5. It passes the text inline as one argument (`claude --settings '<text>'`, no shell in between)
-   and takes no other settings for that worker.
+5. It writes its own rebuilt text to the settings file above and starts the agent with
+   `--settings <file>`, after checking the start line's length, and takes no other settings for
+   that worker.
 
 The simplest way to meet checks 1 to 4 is to take the builder's inputs, call the builder, and
 compare its result with the text. Keep setting `FLOWBOOK_ACTOR` and `FLOWBOOK_AGENT`.

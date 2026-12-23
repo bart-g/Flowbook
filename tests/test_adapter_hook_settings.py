@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
     def spawn(self, hook_settings, path=WT, args=(), task="T1", **kw):
         fake = FakeHerdr()
         b = H.HerdrBackend(fake, poll_s=0)
-        where = kw or {"repo_workspace": "w0", "branch": "br-t1", "base": "main"}
+        where = kw or {"repo_workspace": "w0", "repo": PROJECT, "branch": "br-t1", "base": "main"}
 
         def go():
             return b.spawn("t1", path=path, model="haiku", actor="worker:t1", task=task,
@@ -66,15 +66,17 @@ class Base(unittest.TestCase):
 
 
 class Accepted(Base):
-    def test_builder_output_is_passed_inline_as_one_argument(self):
+    def test_builder_output_reaches_the_agent_as_a_settings_file(self):
+        """M2-14: a file the adapter wrote (tests/test_adapter_hook_file.py), not inline."""
         text = built()
         fake, go = self.spawn(text)
         self.assertEqual(go()["state"], "idle")
         args = fake.agents["t1"]["args"]
         self.assertEqual(args[:3], ["--model", "haiku", "--settings"])
         self.assertEqual(len(args), 4)
-        self.assertEqual(json.loads(args[3]), json.loads(text))
-        self.assertNotIn("\n", args[3])
+        with open(args[3]) as f:
+            written = json.load(f)
+        self.assertEqual(written, json.loads(built(settings_file=args[3])))
 
     def test_native_args_still_follow(self):
         with tempfile.TemporaryDirectory() as d:
@@ -86,7 +88,8 @@ class Accepted(Base):
         wt = "/scratch/my repo/wt a"
         text = built(project=F.project("my repo"), worktrees=[wt, "/scratch/second"],
                      paid_builds=["make deploy*", "npm run ship"])
-        fake, go = self.spawn(text, path=wt)
+        fake, go = self.spawn(text, path=wt, repo_workspace="w0", repo=F.project("my repo"),
+                              branch="b", base="main")
         go()
         argv = ["claude"] + fake.agents["t1"]["args"]
         self.assertEqual(shlex.split(herdr_line(argv)), argv)
@@ -95,11 +98,13 @@ class Accepted(Base):
         fake, go = self.spawn(built(), repo=PROJECT, branch="br-t1", base="main")
         self.assertEqual(go()["state"], "idle")
 
-    def test_the_inline_value_is_made_from_the_rebuilt_text(self):
+    def test_the_file_is_made_from_the_rebuilt_text(self):
         """S3: never from the caller's object."""
         fake, go = self.spawn(built())
         go()
-        self.assertEqual(fake.agents["t1"]["args"][3], json.dumps(json.loads(built())))
+        file = fake.agents["t1"]["args"][3]
+        with open(file) as f:
+            self.assertEqual(f.read(), built(settings_file=file))
 
 
 class Mandatory(Base):
@@ -124,7 +129,7 @@ class Mandatory(Base):
         self.assertEqual(fake.methods(), [])
 
     def test_spawn_in_an_existing_workspace(self):
-        fake, go = self.spawn(built(), workspace="w1")
+        fake, go = self.spawn(built(), workspace="w1", repo=PROJECT)
         fake.m_workspace_create(cwd=PROJECT)
         go()
         self.assertEqual(fake.agents["t1"]["args"][2], "--settings")
@@ -243,7 +248,8 @@ class TrustedInputs(Base):
 
     def test_a_project_without_config_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            e = self.refused(built(project=d, authority={}, records=d + "/r", staging=d + "/s"))
+            e = self.refused(built(project=d, authority={}, records=d + "/r", staging=d + "/s"),
+                             repo_workspace="w0", repo=d, branch="b", base="main")
             self.assertIn("config", str(e))
 
 
@@ -323,7 +329,8 @@ class Quoting(Base):
         for kw, path in (({}, WT), ({"worktrees": ["/s/a b"], "paid_builds": ["make x*"]}, "/s/a b")):
             fake, go = self.spawn(built(**kw), path=path)
             go()
-            value = fake.agents["t1"]["args"][3]
+            with open(fake.agents["t1"]["args"][3]) as f:
+                value = json.dumps(json.load(f))
             self.assertTrue(value.isascii())
             self.assertEqual(set(value) & SHELL_ACTIVE, set(), value)
 

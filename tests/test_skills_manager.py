@@ -204,7 +204,8 @@ class BackendCalls(unittest.TestCase):
         env = agent["env"]
         self.assertEqual((env["FLOWBOOK_ACTOR"], env["FLOWBOOK_AGENT"]), ("worker:proj-t1", "1"))
         self.assertIn("haiku", agent["args"])
-        settings = agent["args"][agent["args"].index("--settings") + 1]    # inline (M2-10)
+        with open(agent["args"][agent["args"].index("--settings") + 1]) as f:    # M2-14 file
+            settings = f.read()
         self.assertIn("pre-tool-use --task T1", settings)            # the worker has the hooks
         self.assertIn("--paid-build 'make deploy*'", settings)       # N7: H2 gets its patterns
         self.run_block(self.find(".send("), fake, self.places)

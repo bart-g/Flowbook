@@ -8,6 +8,7 @@ with a valid config, made once per process, and the builder's own text for its w
 import atexit
 import os
 import shutil
+import subprocess
 import tempfile
 
 from flowbook.hooks import settings
@@ -24,7 +25,7 @@ _PROJECTS = {}
 
 
 def project(name="repo"):
-    """An absolute folder with .flowbook/config.toml; `name` may hold a space."""
+    """A git repo with .flowbook/config.toml and a records folder; `name` may hold a space."""
     if name not in _PROJECTS:
         tmp = os.path.realpath(tempfile.mkdtemp(prefix="fbhsi-"))
         atexit.register(shutil.rmtree, tmp, True)
@@ -34,6 +35,8 @@ def project(name="repo"):
             f.write(CONFIG)
         with open(os.path.join(root, ".flowbook", "work.md"), "w") as f:
             f.write("work\n")
+        os.makedirs(os.path.join(root, ".flowbook", "records"))     # `flowbook init` makes it
+        subprocess.run(["git", "init", "-q", root], check=True, capture_output=True, timeout=30)
         _PROJECTS[name] = root
     return _PROJECTS[name]
 
@@ -44,5 +47,6 @@ def hooks(path, task="T1", repo=None, **kw):
 
 
 def start(path, task="T1", repo=None, **kw):
-    """The spawn keywords a worker needs: its task and its hook settings."""
-    return {"task": task, "hook_settings": hooks(path, task, repo, **kw)}
+    """The spawn keywords a worker needs: its task, its hook settings and its repo (the adapter
+    takes the project from the worktree only when the worktree exists; review R2-N5)."""
+    return {"task": task, "hook_settings": hooks(path, task, repo, **kw), "repo": repo or project()}

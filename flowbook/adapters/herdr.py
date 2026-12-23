@@ -23,8 +23,8 @@ import socket
 import time
 
 from flowbook.adapters.guards import (ACTOR_RE, KINDS, MODEL_RE, NAME_RE, Refused, check, check_args,
-                                      check_branch, check_text, classify_screen, hook_args,
-                                      inbox_dir)
+                                      check_branch, check_text, classify_screen, inbox_dir)
+from flowbook.adapters.hook_file import HookFile
 
 __all__ = ["CAPABILITIES", "DOORBELL", "HerdrBackend", "HerdrError", "Refused", "SocketTransport",
            "Unreachable", "classify_screen", "error_of", "inbox_dir", "socket_path"]
@@ -189,15 +189,15 @@ class HerdrBackend:
 
     def spawn(self, name, *, model, actor, task, hook_settings, repo_workspace=None, repo=None,
               branch=None, base=None, path=None, workspace=None, args=(), kind="claude", timeout_s=60):
-        """Start agent `name` for `task` in a new pane: in a new worktree, or in an existing
-        `workspace`. It always gets `hook_settings`, the only settings (M2-10, guards.py). The bare
-        root pane stays and never hosts an agent: closing a workspace's last pane closes it."""
+        """Start agent `name` for `task` in a new pane of a new worktree or of `workspace`, always with
+        its hook settings file (M2-10, M2-14, hook_file.py). The bare root pane never hosts an agent."""
         check(NAME_RE, name, "bad_name", "agent name")
         check(ACTOR_RE, actor, "bad_actor", "actor (<kind>:<id>)")
         check(MODEL_RE, model, "bad_model", "model")
         if kind not in KINDS:
             raise Refused("bad_kind", f"kind {kind!r} must be one of {KINDS}")
-        argv = ["--model", model] + hook_args(hook_settings, path, task, repo) + check_args(args)
+        hooks = HookFile(hook_settings, path, task, repo, name)     # checked now, written at start
+        argv = hooks.argv(kind, model, check_args(args))           # and the start line's length
         if not START_TIMEOUT_S[0] < timeout_s <= START_TIMEOUT_S[1]:
             raise Refused("bad_timeout", f"timeout_s must be more than {START_TIMEOUT_S[0]} and at "
                                          f"most {START_TIMEOUT_S[1]}")
@@ -211,14 +211,14 @@ class HerdrBackend:
             raise Refused("name_in_use", f"an agent named {name} is still running; stop it first")
         root = None
         if workspace is None:
-            r = self._call("worktree.create", workspace_id=repo_workspace, cwd=repo, branch=branch,
-                           base=base, path=path, label=name, focus=False)
+            r = self._call("worktree.create", workspace_id=repo_workspace, branch=branch, base=base,
+                           cwd=None if repo_workspace else repo, path=path, label=name, focus=False)
             workspace, root = r["workspace"]["workspace_id"], r["root_pane"]["pane_id"]
         env = {"FLOWBOOK_ACTOR": actor, "FLOWBOOK_AGENT": "1"}
         split = {"target_pane_id": root} if root else {"workspace_id": workspace}
         pane = self._call("pane.split", direction="right", env=env, cwd=path, focus=False,
                           **split)["pane"]["pane_id"]
-        r = self._start(name, kind, pane, argv, timeout_s)
+        r = hooks.start(lambda: self._start(name, kind, pane, argv, timeout_s))  # file, then start
         view = self._ready(name, pane, workspace, timeout_s)
         return dict(view, argv=r.get("argv"), workspace=view["workspace"] or workspace,
                     path=path or view["path"])

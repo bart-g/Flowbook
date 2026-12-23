@@ -26,6 +26,8 @@ import adapter_fixture as F
 
 ROOT = Path(__file__).resolve().parent.parent
 POPUP = (ROOT / "tests/fixtures/screens/t13-teach-auto-mode.txt").read_text(encoding="utf-8")
+# Claude Code's newer folder-trust question, recorded in the HSI round 3 live check (paths masked)
+TRUST_REPO = (ROOT / "tests/fixtures/screens/hsi-trust-repository.txt").read_text(encoding="utf-8")
 
 
 def serve(reply):
@@ -153,6 +155,27 @@ class OneReadModule(unittest.TestCase):
                 actor="worker:f1", **F.start("/r/wt"))
         fake.show_dialog("f1", "permission")
         self.assertEqual(R.Reader(b).read("f1"), b.read("f1"))
+
+
+class TrustRepository(unittest.TestCase):
+    """HSI live check, round 3: "Trust this repository?" is the trust dialog, never "other", so
+    spawn refuses with trust_dialog and a human answers it."""
+
+    def test_it_is_the_trust_dialog(self):
+        for screen in (TRUST_REPO, TRUST_REPO.upper(), TRUST_REPO.lower()):
+            self.assertEqual(G.classify_screen(screen), "trust")
+            self.assertEqual(W.classify(screen), "trust")
+
+    def test_spawn_refuses_with_trust_dialog(self):
+        from unittest import mock
+        from flowbook.adapters import herdr_fake
+        fake = FakeHerdr(trusted=())
+        b = H.HerdrBackend(fake, poll_s=0)
+        with self.assertRaises(H.Refused) as cm, mock.patch.dict(herdr_fake.SCREENS, trust=TRUST_REPO):
+            b.spawn("f1", repo_workspace="w0", branch="b", base="main", path="/r/wt", model="haiku",
+                    actor="worker:f1", **F.start("/r/wt"))
+        self.assertEqual(cm.exception.code, "trust_dialog")
+        self.assertEqual(fake.approved, 0)
 
 
 class AutoModePopup(unittest.TestCase):

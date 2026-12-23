@@ -6,8 +6,9 @@ offers the same named operations, so the manager and the watcher never depend on
   check            the backend is reachable and its protocol is supported
   spawn            a new session in a new pane of a worktree; sets FLOWBOOK_ACTOR and FLOWBOOK_AGENT;
                    never without Flowbook's hook settings, its only settings, from their own
-                   input, checked against the builder and the project config (decision M2-10);
-                   no argument takes free-form settings
+                   input, checked against the builder and the project config, written by the
+                   adapter to a settings file (decisions M2-10, M2-14); no argument takes
+                   free-form settings or a settings path
   send             one prompt (text), only when the turn has ended and no dialog shows; never
                    text that starts with ! (Claude would run it as a shell command)
   control          one control key (interrupt or escape), separate from text

@@ -61,7 +61,9 @@ class Lab(unittest.TestCase):
         git("init", "-q", "-b", "main", cwd=cls.repo)
         with open(os.path.join(cls.repo, ".gitignore"), "w") as f:
             f.write(".flowbook/staging/\n.flowbook/records/\n")
-        # spawn needs hook settings (HSI S1), read from a Flowbook config (S2): a minimal one
+        # spawn needs hook settings (HSI S1), read from a Flowbook config (S2): a minimal one,
+        # and the records folder the settings file goes in (`flowbook init` makes it; R2-N2)
+        os.makedirs(os.path.join(cls.repo, ".flowbook", "records"))
         for name, text in (("config.toml", F.CONFIG), ("work.md", "work\n")):
             os.makedirs(os.path.join(cls.repo, ".flowbook"), exist_ok=True)
             with open(os.path.join(cls.repo, ".flowbook", name), "w") as f:
@@ -114,8 +116,10 @@ class Lab(unittest.TestCase):
 
     @classmethod
     def hooks(cls, path, task="T14"):
-        """spawn keywords: the task and Flowbook's hook settings for a worker at `path`."""
-        return {"task": task, "hook_settings": settings.worker_settings_json(task, cls.repo, [path])}
+        """spawn keywords: the task, Flowbook's hook settings for a worker at `path`, and the repo
+        (needed when the worktree does not exist yet; HSI R2-N5)."""
+        return {"task": task, "hook_settings": settings.worker_settings_json(task, cls.repo, [path]),
+                "repo": cls.repo}
 
     def rec(self, case, **data):
         self.record.append({"case": case, "session": self.session, **data})

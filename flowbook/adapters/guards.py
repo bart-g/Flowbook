@@ -13,6 +13,7 @@ Every other flag is refused, so no flag can loosen permissions (for example
 --dangerously-skip-permissions, --permission-mode bypassPermissions or acceptEdits, --allowedTools).
 Settings are not a native arg (decision M2-10): the only settings an agent gets are Flowbook's hook
 settings, through their own input, checked by check_hook_settings; an agent never starts without.
+The adapter writes the checked text to a file itself and passes `--settings <file>` (M2-14).
 """
 
 import json
@@ -34,17 +35,22 @@ TEXT_BAD = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u20
 KINDS = ("claude",)
 PATH_ARGS = {"--add-dir": os.path.isdir}
 # Hook settings (docs/hooks.md, "What the adapter must check"): the flags of the PreToolUse hook
-# command, the characters a word of it may hold, and those the inline JSON may hold. None of
+# command, the characters a word of it may hold, and those its JSON may hold. None of
 # ;|&$`\<>()!#, quotes or a line break: however a shell quotes it, nothing in it can run.
 HOOK_FLAGS = ("--task", "--project", "--records", "--staging", "--worktree", "--authority",
               "--paid-build", "--approvals")
 HOOK_WORD = re.compile(r"[A-Za-z0-9 _./:=,+@%*?~-]+")
 SAFE_INLINE = re.compile(r"[A-Za-z0-9 _./:=,+@%*?~{}\[\]\"'-]*")
 MAX_HOOK_TEXT = 1 << 16   # the builder's text for a few worktrees and patterns is about 2 KB
+# A backend that types the start command into a terminal: macOS cuts a typed line at 1,024 bytes
+# (MAX_CANON; HSI EV/live-check.md). Refuse well before, with a 256-byte margin.
+START_LINE_MAX = 1024 - 256
 DIALOG_TAIL = 12          # a dialog is judged from the last non-empty lines of the screen only
 DIALOG_MARKS = (          # (kind, text), first match wins; case is ignored
     ("trust", "Yes, I trust this folder"),
     ("trust", "Is this a project you created or one you trust"),
+    ("trust", "Yes, I trust this repository"),          # newer wording, HSI live check
+    ("trust", "Trust this repository?"),
     ("permission", "Do you want to proceed?"),
     ("survey", "Enter to select"),
     ("auto_mode", "Teach auto mode about your environment"),   # T13 F7, recorded
@@ -91,14 +97,18 @@ def check_args(args):
     return args
 
 
-def check_hook_settings(text, path, task, repo=None):
-    """The text settings.worker_settings_json made for the worker of `task` at `path`, else Refused.
+def check_hook_settings(text, path, task, repo=None, *, name, tag=None):
+    """The text settings.worker_settings_json made for the worker `name` of `task` at `path`,
+    else Refused. Returns (file, text to write there) for --settings <file> (decision M2-14).
 
     The hook command is read back into the builder's inputs, and the builder is called again with
     the Python running Flowbook and with authority, records and staging from the project config
-    (review S2). Its text must equal `text` exactly: no other key, hook, event, spacing, command or
-    value. `--project` must be `repo` when given. Returns the rebuilt object as one line of JSON,
-    for the agent's --settings (decision M2-10), never the caller's own object (S3).
+    (review S2), with a status line and usage hooks if the text has them (S4). Its text must equal
+    `text` exactly: no other key, hook, event, spacing, command or value. `--project` must be
+    `repo` when given. The text to write is the builder's own, rebuilt once more with
+    settings_file=<file>, never the caller's object (S3). The file is
+    <records>/usage/settings/<name>-<tag>.json, one per start (hook_file.py writes it): the hooks
+    deny agent writes to the records folder and to the file itself; usage/ is gitignored there.
     """
     from flowbook import config
     from flowbook.hooks import settings
@@ -109,8 +119,12 @@ def check_hook_settings(text, path, task, repo=None):
     if type(text) is not str or len(text) > MAX_HOOK_TEXT:
         raise no("a worker never starts without hooks; they are the builder's text, a str")
     check(TASK_RE, task, "bad_task", "task id")
+    check(NAME_RE, name, "bad_name", "agent name")
+    if tag is not None and not re.fullmatch(r"[0-9a-f]{8}", tag):
+        raise Refused("bad_hook_settings", f"tag {tag!r} must be 8 hex digits")
     try:
-        pre = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        obj = json.loads(text)
+        pre = obj["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         words = shlex.split(pre) if isinstance(pre, str) else []
     except (ValueError, KeyError, IndexError, TypeError, RecursionError):
         raise no("it is not the builder's JSON") from None
@@ -124,8 +138,8 @@ def check_hook_settings(text, path, task, repo=None):
         if flag not in HOOK_FLAGS or not HOOK_WORD.fullmatch(value):
             raise no(f"{flag} {value!r} is not allowed")
         if flag == "--authority":
-            name, _, setting = value.partition("=")
-            kw["authority"][name] = setting
+            name_, _, setting = value.partition("=")
+            kw["authority"][name_] = setting
         elif flag in ("--worktree", "--paid-build"):
             kw[key + "s"].append(value)
         elif key in kw:
@@ -138,31 +152,42 @@ def check_hook_settings(text, path, task, repo=None):
     paths = [project] + worktrees + [kw.get(k, "/") for k in ("records", "staging", "approvals")]
     if not all(os.path.isabs(p) for p in paths):
         raise no("--project, --worktree, --records, --staging and --approvals must be absolute")
-    if repo is not None and os.path.normpath(repo) != os.path.normpath(project):
+    if repo is not None and os.path.realpath(repo) != os.path.realpath(project):
         raise no(f"--project is not {repo!r}, the repository of the worker being started")
     if not path or os.path.normpath(path) not in map(os.path.normpath, worktrees):
         raise no(f"the worktree {path!r} of the worker being started is not among --worktree")
     own = os.path.join(project, ".flowbook", "approvals")
     if kw.get("approvals", own) != own:
         raise no(f"--approvals must be left out or be {own}, which agents cannot write")
+    # PBK (decision M2-15): once the project config has a key for the paid-build patterns,
+    # compare kw["paid_builds"] with it here and refuse any difference. Until then the list is
+    # the caller's (the manager skill asks the human once per project).
+    inputs = dict(python=sys.executable, paid_builds=kw["paid_builds"],
+                  approvals=kw.get("approvals"), usage="statusLine" in obj)
     try:
-        rebuilt = settings.worker_settings_json(task, project, worktrees, python=sys.executable,
-                                                paid_builds=kw["paid_builds"],
-                                                approvals=kw.get("approvals"))
+        rebuilt = settings.worker_settings_json(task, project, worktrees, **inputs)
+        file = os.path.join(settings._from_config(project)[1].path, "usage", "settings",
+                            name + (f"-{tag}" if tag else "") + ".json")
     except (config.ConfigError, OSError, ValueError) as e:
         raise no(f"the project config cannot be read ({str(e).splitlines()[0][:120]})") from None
     if rebuilt != text:
         raise no("it differs from what the builder makes from the project config: check "
                  "authority, records and staging")
-    inline = json.dumps(json.loads(rebuilt))
-    if not SAFE_INLINE.fullmatch(inline):
+    out = settings.worker_settings_json(task, project, worktrees, settings_file=file, **inputs)
+    if not (HOOK_WORD.fullmatch(file) and SAFE_INLINE.fullmatch(json.dumps(json.loads(out)))):
         raise no("it holds a character a shell could act on")
-    return inline
+    return file, out
 
 
-def hook_args(text, path, task, repo=None):
-    """The agent's --settings for hook settings `text`; see check_hook_settings."""
-    return ["--settings", check_hook_settings(text, path, task, repo)]
+def check_start_line(kind, argv):
+    """The start command as a terminal gets it, each argument in POSIX single quotes; Refused
+    when it is longer than START_LINE_MAX bytes."""
+    line = " ".join(shlex.quote(a) for a in [kind] + list(argv))
+    if len(line.encode()) > START_LINE_MAX:
+        raise Refused("line_too_long", f"the start command would be {len(line.encode())} bytes; "
+                                       f"a terminal cuts a typed line at 1024, the limit here is "
+                                       f"{START_LINE_MAX}. Use shorter paths")
+    return line
 
 
 def _safe_path(value, exists):
