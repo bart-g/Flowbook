@@ -5,6 +5,17 @@ in the `<...>` parts and run each block as it is. The calls reach the Herdr serv
 runs in. Each prints one result; a `Refused` error says why and what a person can do. Use only these
 calls and the watcher, never Herdr's own command line: it has none of the safety checks.
 
+## Start the manager
+
+The human does this, in the project's main checkout. `<prefix>` is the workers' name prefix, the same
+as the watcher's. The settings add a guard: it stops you once if you end a turn while a task runs and
+no watcher does.
+
+```sh
+s="$(python3 -m flowbook.hooks.settings manager --project <checkout> --prefix <prefix>)" \
+  && FLOWBOOK_ACTOR=manager:<name> claude --settings "$s"
+```
+
 ## Start a worker
 
 `<worker-skill-folder>` is the absolute path of `../worker` next to this folder. `<model>` is the
