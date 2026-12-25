@@ -238,6 +238,9 @@ class BackendCalls(unittest.TestCase):
                 path = Path(self.repo, ".flowbook", skill)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("# stage\n", encoding="utf-8")
+        cfg = Path(self.repo, ".flowbook", "config.toml")     # PBK: the patterns are config
+        cfg.write_text('paid_builds = ["make deploy*"]\n' + cfg.read_text(encoding="utf-8"),
+                       encoding="utf-8")
         self.places = dict(PLACEHOLDERS, checkout=self.repo, worktree=self.wt)
 
     def find(self, word):
@@ -253,9 +256,10 @@ class BackendCalls(unittest.TestCase):
         env = agent["env"]
         self.assertEqual((env["FLOWBOOK_ACTOR"], env["FLOWBOOK_AGENT"]), ("worker:proj-t1", "1"))
         self.assertIn("haiku", agent["args"])
-        settings = agent["args"][agent["args"].index("--settings") + 1]
-        with open(settings, encoding="utf-8") as f:
-            self.assertIn("pre-tool-use --task T1", f.read())       # the worker has the hooks
+        with open(agent["args"][agent["args"].index("--settings") + 1]) as f:    # M2-14 file
+            settings = f.read()
+        self.assertIn("pre-tool-use --task T1", settings)            # the worker has the hooks
+        self.assertIn("--paid-build 'make deploy*'", settings)       # H2 gets the config's patterns
         self.run_block(self.find(".send("), fake, self.places)
         self.assertIn("hello", fake.panes[agent["pane"]]["screen"])
         out = self.run_block(self.find(".steer("), fake, self.places)

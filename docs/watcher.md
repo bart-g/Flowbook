@@ -3,7 +3,7 @@
 The watcher waits for worker agents without using model tokens. It is one-shot: it waits, prints
 one JSON line with one reason, and exits. The manager reads the line, acts, and runs it again. It
 never calls a model and never sends text or keys to a pane. Code: `flowbook/adapters/watch.py`,
-`flowbook/adapters/herdr_events.py`.
+`flowbook/adapters/herdr_read.py` (every read call to Herdr, one list of allowed methods).
 
 ## How the manager skill (T13) calls it
 
@@ -64,7 +64,7 @@ Exit status: 0 for the four wakes, 1 for `limit`, 2 for `error`.
 | Reason | When | The manager |
 |---|---|---|
 | `gate` | A turn ended at a gate: the worker's report says `STATUS: waiting` or `GATE:`, or the CLI printed `gate requested:` | Checks `flowbook task status <task>`, tells the human the gate is waiting. Never approves it. |
-| `question` | The worker waits for a person: a permission, survey, folder-trust or other dialog (in any state but `working`: a dialog can show while Herdr reads `idle` or `unknown`), or its report says `STATUS: blocked` | Tells the human; relays the answer with `flowbook record answer`. Never answers a dialog itself. |
+| `question` | The worker waits for a person: a permission, survey, folder-trust, auto-mode or other dialog (in any state but `working`: a dialog can show while Herdr reads `idle` or `unknown`), or its report says `STATUS: blocked` | Tells the human; relays the answer with `flowbook record answer`. Never answers a dialog itself. |
 | `idle` | A turn ended with no gate and no question, and nothing changed for `--idle-s`. With screen `background`: a background command ran longer than `--background-s`, counted over all runs; reported once. With screen `unknown`: the screen could not be read as a known form | Reads the screen and `flowbook task status`; decides the next step. |
 | `crash` | A watched agent is gone (exit and crash look the same), now runs in another pane, was expected (`--agent`, `--seen`, `--since`) but not running at the start, or the server was unreachable (or kept answering with errors) for `--down-s` (agents do not survive a server stop) | Runs `flowbook check --live` (T15) and tells the human. |
 | `limit` | `--max-s` ran out and there was nothing to report | Runs the watcher again. |
@@ -76,8 +76,9 @@ itself when the command ends (T02).
 ## Screen classes
 
 Read from the bottom of the screen on every turn end and every dialog state:
-`permission`, `survey`, `trust`, `dialog` (a dialog of another kind), `working`, `background`,
-`gate`, `question`, `idle`, `unknown`. A screen that matches none is `unknown`; it is never guessed.
+`permission`, `survey`, `trust`, `auto_mode` (Claude's "Teach auto mode about your environment?"
+popup, T13 F7), `dialog` (a dialog of another kind), `working`, `background`, `gate`, `question`,
+`idle`, `unknown`. A screen that matches none is `unknown`; it is never guessed.
 A report whose `STATUS:` value is not `working`, `waiting`, `blocked` or `done` is `unknown` too.
 `STATUS:` and `GATE:` count only in the agent's last output block (a file it printed earlier in the
 turn may quote an old report); `gate requested:` from `flowbook stage done` counts anywhere in the

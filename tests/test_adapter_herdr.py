@@ -17,6 +17,8 @@ from pathlib import Path
 from flowbook.adapters import herdr as H
 from flowbook.adapters.herdr_fake import FakeHerdr
 
+import adapter_fixture as F
+
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "/scratch/repo"
 
@@ -29,7 +31,8 @@ def backend(**kw):
 def spawned(name="t14", **kw):
     b, fake = backend()
     info = b.spawn(name, repo_workspace="w0", branch=f"br-{name}", base="main",
-                   path=f"{REPO}/wt/{name}", model="haiku", actor="worker:" + name, **kw)
+                   path=f"{REPO}/wt/{name}", model="haiku", actor="worker:" + name,
+                   **F.start(f"{REPO}/wt/{name}"), **kw)
     return b, fake, info
 
 
@@ -74,16 +77,17 @@ class Spawn(unittest.TestCase):
         self.assertEqual(info["workspace"], "w1")
 
     def test_extra_native_args_follow_the_model(self):
-        with tempfile.NamedTemporaryFile(suffix=".json") as f:
-            b, fake, _ = spawned(args=["--settings", f.name])
-            self.assertEqual(fake.agents["t14"]["args"], ["--model", "haiku", "--settings", f.name])
+        with tempfile.TemporaryDirectory() as d:
+            b, fake, _ = spawned(args=["--add-dir", d])
+            args = fake.agents["t14"]["args"]
+            self.assertEqual(args[:3] + args[4:], ["--model", "haiku", "--settings", "--add-dir", d])
 
     def test_start_waits_for_the_new_shell(self):
         b, fake = backend()
         b.poll_s = 0
         fake.shell_slow = 3
         info = b.spawn("t1", repo_workspace="w0", branch="b", base="main", path="/p", model="m",
-                       actor="worker:t1")
+                       actor="worker:t1", **F.start("/p"))
         self.assertEqual(info["state"], "idle")
         self.assertEqual(fake.methods().count("agent.start"), 4)
         starts = {p["pane_id"] for m, p in fake.calls if m == "agent.start"}
@@ -94,18 +98,20 @@ class Spawn(unittest.TestCase):
         for bad in ("T14", "1abc", "a" * 33, "a b"):
             with self.assertRaises(H.Refused):
                 b.spawn(bad, repo_workspace="w0", branch="b", base="main", path="/p", model="m",
-                        actor="worker:x")
+                        actor="worker:x", **F.start("/p"))
 
     def test_live_name_is_refused(self):
         b, fake, _ = spawned()
         with self.assertRaises(H.Refused) as cm:
-            b.spawn("t14", workspace="w1", model="haiku", actor="worker:t14")
+            b.spawn("t14", workspace="w1", model="haiku", actor="worker:t14",
+                    path=f"{REPO}/wt/t14", **F.start(f"{REPO}/wt/t14"))
         self.assertEqual(cm.exception.code, "name_in_use")
 
     def test_actor_must_be_kind_colon_id(self):
         b, _ = backend()
         with self.assertRaises(H.Refused):
-            b.spawn("t1", repo_workspace="w0", branch="b", base="m", path="/p", model="m", actor="t1")
+            b.spawn("t1", repo_workspace="w0", branch="b", base="m", path="/p", model="m", actor="t1",
+                    **F.start("/p"))
 
 
 class TrustDialog(unittest.TestCase):
@@ -115,7 +121,7 @@ class TrustDialog(unittest.TestCase):
         b, fake = backend(trusted=())
         with self.assertRaises(H.Refused) as cm:
             b.spawn("t1", repo_workspace="w0", branch="b", base="main", path="/new/wt", model="m",
-                    actor="worker:t1")
+                    actor="worker:t1", **F.start("/new/wt"))
         self.assertEqual(cm.exception.code, "trust_dialog")
         self.assertIn("human", str(cm.exception))
         self.assertNotIn("agent.send_keys", fake.methods())
@@ -126,7 +132,7 @@ class TrustDialog(unittest.TestCase):
         b, fake = backend(trusted=())
         with self.assertRaises(H.Refused):
             b.spawn("t1", repo_workspace="w0", branch="b", base="main", path="/new/wt", model="m",
-                    actor="worker:t1")
+                    actor="worker:t1", **F.start("/new/wt"))
         with self.assertRaises(H.Refused):
             b.send("t1", "hello")
         with self.assertRaises(H.Refused):
@@ -178,7 +184,8 @@ class KilledPane(unittest.TestCase):
         old = info["pane"]
         fake.kill("t14")
         self.assertEqual(b.status("t14")["state"], "gone")
-        again = b.spawn("t14", workspace=info["workspace"], model="haiku", actor="worker:t14")
+        again = b.spawn("t14", workspace=info["workspace"], model="haiku", actor="worker:t14",
+                        path=info["path"], **F.start(info["path"]))
         self.assertNotEqual(again["pane"], old)
         starts = [p["pane_id"] for m, p in fake.calls if m == "agent.start"]
         self.assertEqual(starts.count(old), 1)
@@ -188,7 +195,8 @@ class KilledPane(unittest.TestCase):
     def test_every_agent_starts_in_a_pane_made_in_the_same_call(self):
         b, fake, info = spawned()
         fake.kill("t14")
-        b.spawn("t14", workspace=info["workspace"], model="haiku", actor="worker:t14")
+        b.spawn("t14", workspace=info["workspace"], model="haiku", actor="worker:t14",
+                path=info["path"], **F.start(info["path"]))
         made = []
         for m, p in fake.calls:
             if m in ("pane.split", "workspace.create", "worktree.create"):
@@ -533,7 +541,7 @@ class Inputs(unittest.TestCase):
     def spawn(self, **kw):
         b, fake = backend()
         args = dict(repo_workspace="w0", branch="b1", base="main", path="/wt/x", model="haiku",
-                    actor="worker:x")
+                    actor="worker:x", **F.start("/wt/x"))
         args.update(kw)
         return b, fake, lambda: b.spawn("x", **args)
 
@@ -562,16 +570,17 @@ class Inputs(unittest.TestCase):
             self.assertNotIn("worktree.create", fake.methods())
 
     def test_allowed_args_pass(self):
-        with tempfile.NamedTemporaryFile(suffix=".json") as f, tempfile.TemporaryDirectory() as d:
-            args = ["--settings", f.name, "--add-dir", d, "--session-id",
+        with tempfile.TemporaryDirectory() as d:
+            args = ["--add-dir", d, "--session-id",
                     "0b000000-0000-4000-8000-000000000003", "--permission-mode", "default",
                     "--permission-mode", "plan"]
             b, fake, go = self.spawn(args=args)
             go()
-            self.assertEqual(fake.agents["x"]["args"], ["--model", "haiku"] + args)
+            self.assertEqual(fake.agents["x"]["args"][4:], args)
 
     def test_settings_must_be_an_existing_absolute_file_not_inline_json(self):
-        """R1: --settings also takes a JSON string, which could loosen permissions."""
+        """R1, then M2-10: --settings is no native arg at all (hook settings have their own input,
+        tests/test_adapter_hook_settings.py); inline JSON or a file, it is refused."""
         with tempfile.TemporaryDirectory() as d:
             for value in ('{"permissions":{"defaultMode":"bypassPermissions"}}',
                           ' {"permissions":{"allow":["Bash(*)"]}}', "a.json",
@@ -625,6 +634,16 @@ class Inputs(unittest.TestCase):
             self.assertEqual(cm.exception.code, "bad_text", repr(text))
         self.assertNotIn("agent.prompt", fake.methods())
         self.assertEqual(b.send("t14", "line one\n\tline two")["state"], "done")
+
+    def test_prompt_text_that_starts_a_shell_command_is_refused(self):
+        """HSI review S5: in Claude Code's input box a leading ! runs the rest in bash mode."""
+        b, fake, _ = spawned()
+        for text in ("!claude --dangerously-skip-permissions", "  !sh -c id", "\n\t!x", "!"):
+            with self.assertRaises(H.Refused) as cm:
+                b.send("t14", text)
+            self.assertEqual(cm.exception.code, "bad_text", repr(text))
+        self.assertNotIn("agent.prompt", fake.methods())
+        self.assertEqual(b.send("t14", "Read it! Then go on.")["state"], "done")
 
     def test_spawn_timeout_must_fit_the_schema(self):
         """N3: agent.start accepts more than 3 s and at most 300 s."""
@@ -747,8 +766,8 @@ class Transport(unittest.TestCase):
 class OnlyTheAdapterNamesHerdr(unittest.TestCase):
     def test_no_other_module_names_herdr(self):
         allowed = {"flowbook/adapters/herdr.py", "flowbook/adapters/herdr_fake.py",   # guards.py: no
-                   "flowbook/adapters/herdr_view.py",                                 # T15
-                   "flowbook/adapters/herdr_events.py", "flowbook/adapters/watch.py"}  # T28
+                   "flowbook/adapters/herdr_read.py",                          # T15, T28, HSI
+                   "flowbook/adapters/watch.py"}                               # T28
         for path in sorted((ROOT / "flowbook").rglob("*")):
             rel = str(path.relative_to(ROOT))
             if path.is_file() and path.suffix in {".py", ".toml", ".md"} and rel not in allowed:

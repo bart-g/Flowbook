@@ -18,7 +18,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from flowbook.adapters import herdr_events as E
+from flowbook.adapters import herdr_read as E
 from flowbook.adapters import watch as W
 from flowbook.adapters.herdr import HerdrBackend, HerdrError, Unreachable
 from flowbook.adapters.herdr_fake import SCREENS, FakeHerdr
@@ -71,7 +71,7 @@ class World(unittest.TestCase):
         self.fake = FakeHerdr()
         self.clock = Clock()
         self.fake.waiter = self.clock.advance
-        self.ops = E.HerdrEvents(HerdrBackend(self.fake, poll_s=0))
+        self.ops = E.Reader(HerdrBackend(self.fake, poll_s=0))
 
     def start(self, name, status="working", text=None):
         ws, pane = self.fake._new_ws("/r/" + name)
@@ -533,21 +533,21 @@ class ZeroTokens(unittest.TestCase):
         return names
 
     def test_watcher_files_name_no_send_steer_stop_or_control_operation(self):
-        for f in ("watch.py", "herdr_events.py"):
+        for f in ("watch.py", "herdr_read.py"):
             with self.subTest(f=f):
                 path = os.path.join(ROOT, "flowbook", "adapters", f)
                 self.assertEqual(self.names_in(path) & self.FORBIDDEN, set())
 
     def test_watcher_imports_only_the_standard_library_and_the_adapter(self):
-        for f in ("watch.py", "herdr_events.py"):
+        for f in ("watch.py", "herdr_read.py"):
             with open(os.path.join(ROOT, "flowbook", "adapters", f), encoding="utf-8") as fh:
                 tree = ast.parse(fh.read())
             mods = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
             mods |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
             self.assertLessEqual(mods, {"argparse", "json", "re", "shlex", "signal", "socket", "sys",
                                         "time",
-                                        "flowbook.adapters.guards", "flowbook.adapters.herdr",
-                                        "flowbook.adapters.herdr_events"}, f)
+                                        "flowbook.adapters", "flowbook.adapters.guards", "flowbook.adapters.herdr",
+                                        "flowbook.adapters.herdr_read"}, f)
 
     def test_line_budgets(self):
         for f in ("watch.py", "herdr.py"):
@@ -625,7 +625,7 @@ class CommandLine(unittest.TestCase):
 
     def test_limit_exit_code(self):
         fake = FakeHerdr()
-        w = W.Watcher(E.HerdrEvents(HerdrBackend(fake)), prefixes=("f",), max_s=0.01, poll_s=0.01)
+        w = W.Watcher(E.Reader(HerdrBackend(fake)), prefixes=("f",), max_s=0.01, poll_s=0.01)
         out = w.run()
         self.assertEqual((out["reason"], W.EXIT[out["reason"]]), ("limit", 1))
         self.assertEqual({W.EXIT[r] for r in W.WAKES}, {0})
@@ -691,7 +691,7 @@ class Stream(unittest.TestCase):
 
     def test_subscription_lists_the_global_type_and_each_pane(self):
         fake = FakeHerdr()
-        E.HerdrEvents(HerdrBackend(fake)).subscribe({"w1:p2", "w1:p1"})
+        E.Reader(HerdrBackend(fake)).subscribe({"w1:p2", "w1:p1"})
         self.assertEqual(fake.calls_subscribed[-1], [
             {"type": "pane.agent_detected"},
             {"type": "pane.agent_status_changed", "pane_id": "w1:p1"},
