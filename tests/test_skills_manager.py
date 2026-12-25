@@ -1,9 +1,10 @@
 """The manager protocol skill (`skills/manager/`, task T13).
 
 `SKILL.md` is loaded into every manager session, so it must stay small and must not drift from the
-code. `backend.md`, which it points to, holds the calls to the backend adapter. These tests check:
+code. It points to `backend.md`, the calls to the backend adapter, and `finish.md`, how a task ends.
+These tests check:
 
-- every `flowbook ...` command the two files name parses with the real parser, with those arguments;
+- every `flowbook ...` command the three files name parses with the real parser, with those arguments;
 - every watcher call parses with the watcher's parser, and every adapter call in `backend.md` runs
   against the fake backend;
 - `SKILL.md` covers what the task row asks and is under 1,000 words, counted like `wc -w` (M2-2);
@@ -12,6 +13,7 @@ code. `backend.md`, which it points to, holds the calls to the backend adapter. 
 
 import contextlib
 import io
+import json
 import os
 import re
 import shlex
@@ -26,6 +28,7 @@ from flowbook import cli
 from flowbook.adapters import herdr as H
 from flowbook.adapters import watch as W
 from flowbook.adapters.herdr_fake import FakeHerdr
+from flowbook.hooks import settings
 from flowbook.verbs.init import planned_files
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -43,8 +46,8 @@ PLACEHOLDERS = {
     "worker": "proj-t1", "prefix": "proj-", "question": "which", "option": "this", "k": "1",
     "n": "1", "words": "yes", "text": "kept", "gate": "plan", "action": "approve",
     "code": "ABC123", "name": "m1", "project": "proj", "next": "--seen proj-a:12:gate:w1:p1 --agent proj-b:w2:p2",
-    "model": "haiku", "workspace": "w2", "worker-skill-folder": ROOT, "message": "hello",
-    "paid-builds": '"make deploy*"',
+    "model": "haiku", "other-task": "T2", "numbers": "1 2", "source": "review", "stage": "execute",
+    "workspace": "w2", "worker-skill-folder": ROOT, "message": "hello",
 }
 
 
@@ -84,13 +87,13 @@ def parse_problem(command):
     return None if getattr(args, "func", None) else "names a verb without a subcommand"
 
 
-def both():
-    return read("SKILL.md") + "\n" + read("backend.md")
+def every_file():
+    return "\n".join(read(name) for name in ("SKILL.md", "backend.md", "finish.md"))
 
 
 class Commands(unittest.TestCase):
     def test_every_command_parses(self):
-        for command in commands(both()):
+        for command in commands(every_file()):
             with self.subTest(command=command):
                 self.assertIsNone(parse_problem(command))
 
@@ -114,19 +117,65 @@ class Commands(unittest.TestCase):
     def test_a_human_command_needs_a_code(self):
         """M2-1: the manager may type a relayed one-time code; every other `human` call is for the
         human's own terminal and must say so in its sentence."""
-        text = joined(read("SKILL.md"))
-        for command in commands(text):
-            if shlex.split(command)[1] != "human" or "--code " in command:
-                continue
-            with self.subTest(command=command):
-                before = " ".join(text[:text.index(command)].split())[-120:].lower()
-                self.assertIn("own terminal", before)
+        for name in ("SKILL.md", "finish.md"):
+            text = joined(read(name))
+            for command in commands(text):
+                if shlex.split(command)[1] != "human" or "--code " in command:
+                    continue
+                with self.subTest(file=name, command=command):
+                    before = " ".join(text[:text.index(command)].split())[-120:].lower()
+                    self.assertIn("own terminal", before)
 
     def test_checker_catches_a_wrong_command(self):
         self.assertIsNotNone(parse_problem("flowbook task make <task>"))
         self.assertIsNotNone(parse_problem("flowbook record answer <task>"))
         self.assertIsNotNone(parse_problem("flowbook check --no-such-flag"))
         self.assertIsNone(parse_problem("flowbook task status <task>"))
+
+
+class Finish(unittest.TestCase):
+    """`finish.md` (decision M2-12): ship, close, follow-up rounds and cancel, loaded when needed."""
+
+    def test_commands_are_named(self):
+        named = {" ".join(shlex.split(fill(c))[1:3]) for c in commands(read("finish.md"))}
+        for needed in ("task ship", "task close", "task round", "task cancel", "task status",
+                       "human cancel", "human reopen", "human supersede", "human post"):
+            self.assertIn(needed, named)
+
+    def test_the_skill_points_to_it_once(self):
+        self.assertEqual(read("SKILL.md").count("`finish.md`"), 1)
+
+    def test_it_is_short_and_names_no_tool(self):
+        text = read("finish.md")
+        self.assertLess(len(text.split()), CEILING)
+        for name in FORBIDDEN_NAMES:
+            with self.subTest(name=name):
+                self.assertIsNone(re.search(r"\b" + re.escape(name) + r"\b", text.lower()))
+
+
+class ManagerStart(unittest.TestCase):
+    """The line in `backend.md` that starts a manager with the turn-end guard (T29)."""
+
+    def test_the_line_makes_the_guard_settings(self):
+        lines = [ln for ln in joined(read("backend.md")).splitlines()
+                 if "flowbook.hooks.settings manager" in ln]
+        self.assertEqual(len(lines), 1)
+        make, _, start = lines[0].partition(" && ")     # no start with empty settings on an error
+        self.assertRegex(start, r'^FLOWBOOK_ACTOR=manager:<name> claude --settings "\$s"$')
+        inner = re.fullmatch(r's="\$\((.+)\)"', make).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["init", "--dir", tmp, "--write"]), 0)
+            for sid in ("context", "drafts", "post"):      # the review flow's skills: T19
+                path = Path(tmp, ".flowbook", "skills", sid, "SKILL.md")
+                path.parent.mkdir(parents=True)
+                path.write_text("# stage\n", encoding="utf-8")
+            argv = shlex.split(fill_with(inner, dict(PLACEHOLDERS, checkout=tmp)))
+            self.assertEqual(argv[:3], ["python3", "-m", "flowbook.hooks.settings"])
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(settings._main(argv[3:], out, err), 0, err.getvalue())
+        self.assertEqual(set(json.loads(out.getvalue())["hooks"]), {"Stop", "UserPromptSubmit"})
+        self.assertIn("--prefix proj-", out.getvalue())
 
 
 class Watcher(unittest.TestCase):
@@ -185,10 +234,13 @@ class BackendCalls(unittest.TestCase):
         for target, content in planned_files(Path(self.repo)):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
-            for skill in re.findall(r'skill = "(.+?)"', content):   # placeholders until T18
+            for skill in re.findall(r'skill = "(.+?)"', content):   # the project's own skills
                 path = Path(self.repo, ".flowbook", skill)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("# stage\n", encoding="utf-8")
+        cfg = Path(self.repo, ".flowbook", "config.toml")     # PBK: the patterns are config
+        cfg.write_text('paid_builds = ["make deploy*"]\n' + cfg.read_text(encoding="utf-8"),
+                       encoding="utf-8")
         self.places = dict(PLACEHOLDERS, checkout=self.repo, worktree=self.wt)
 
     def find(self, word):
@@ -207,7 +259,7 @@ class BackendCalls(unittest.TestCase):
         with open(agent["args"][agent["args"].index("--settings") + 1]) as f:    # M2-14 file
             settings = f.read()
         self.assertIn("pre-tool-use --task T1", settings)            # the worker has the hooks
-        self.assertIn("--paid-build 'make deploy*'", settings)       # N7: H2 gets its patterns
+        self.assertIn("--paid-build 'make deploy*'", settings)       # H2 gets the config's patterns
         self.run_block(self.find(".send("), fake, self.places)
         self.assertIn("hello", fake.panes[agent["pane"]]["screen"])
         out = self.run_block(self.find(".steer("), fake, self.places)

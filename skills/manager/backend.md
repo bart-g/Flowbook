@@ -5,19 +5,28 @@ in the `<...>` parts and run each block as it is. The calls reach the Herdr serv
 runs in. Each prints one result; a `Refused` error says why and what a person can do. Use only these
 calls and the watcher, never Herdr's own command line: it has none of the safety checks.
 
+## Start the manager
+
+The human does this, in the project's main checkout. `<prefix>` is the workers' name prefix, the same
+as the watcher's. The settings add a guard: it stops you once if you end a turn while a task runs and
+no watcher does.
+
+```sh
+s="$(python3 -m flowbook.hooks.settings manager --project <checkout> --prefix <prefix>)" \
+  && FLOWBOOK_ACTOR=manager:<name> claude --settings "$s"
+```
+
 ## Start a worker
 
 `<worker-skill-folder>` is the absolute path of `../worker` next to this folder. `<model>` is the
-one the human named, else `sonnet`. `<paid-builds>` are the project's paid-build commands as quoted
-patterns, such as `"make deploy*"`. The Flowbook config has no place for them yet: ask the human
-once per project and keep them in your note. Empty means paid builds are not guarded: write that in the note.
+one the human named, else `sonnet`. The paid-build patterns come from the project config
+(`paid_builds`); do not pass them.
 
 ```sh
 python3 - <<'EOF'
 from flowbook.adapters.herdr import HerdrBackend
 from flowbook.hooks import settings
-hooks = settings.worker_settings_json("<task>", "<checkout>", ["<worktree>"],
-    paid_builds=[<paid-builds>])
+hooks = settings.worker_settings_json("<task>", "<checkout>", ["<worktree>"])
 print(HerdrBackend().spawn("<worker>", model="<model>", actor="worker:<worker>", task="<task>",
     repo="<checkout>", branch="<branch>", base="<target>", path="<worktree>",
     hook_settings=hooks, args=["--add-dir", "<worker-skill-folder>"]))
@@ -25,11 +34,12 @@ EOF
 ```
 
 This makes the worktree and the branch, writes the worker's settings file and starts the worker
-with Flowbook's hooks; it never starts one without them. Never pass a settings file yourself. Put the `workspace` and `pane` it prints into the note. To start a new
-worker in a worktree that exists, replace `branch` and `base` with
-`workspace="<that workspace>"` and keep `repo`.
+with Flowbook's hooks; it never starts one without them. Never pass a settings file yourself.
+Put the `workspace` and `pane` it prints into the note. To start a new worker in a worktree that
+exists, replace `branch` and `base` with `workspace="<that workspace>"` and keep `repo`.
 
-- `bad_hook_settings`: pass the builder's text unchanged, from this block.
+- `bad_hook_settings`: pass the builder's text unchanged, from this block. If it names
+  `--paid-build`, the project config changed: build the text again.
 - `line_too_long`: the start command is too long for the terminal; ask the human for shorter
   paths.
 - `hook_file`: the settings file could not be written; tell the human the path it names.

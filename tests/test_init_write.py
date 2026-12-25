@@ -67,11 +67,14 @@ class Init(unittest.TestCase):
         self.assertIn("exists", out)
 
     @unittest.skipIf(shutil.which("git") is None, "git not installed")
-    def test_templates_are_valid_except_skills_waiting_for_t18(self):
+    def test_templates_are_valid_except_skills_waiting_for_t19(self):
         run_cli("init", "--dir", str(self.root), "--write")
         cfg, problems = config.validate_project(self.root)
         errors = {p.code for p in problems if p.severity == "error"}
         self.assertLessEqual(errors, {"skill.missing"}, [str(p) for p in problems])
+        missing = {p.where for p in problems if p.code == "skill.missing"}
+        self.assertLessEqual(missing, {"flows.review.context", "flows.review.drafts",
+                                       "flows.review.post"})      # T19 writes these three
         self.assertEqual({"bug", "feature", "task", "review"}, set(cfg["flows"]))
         warnings = {p.code for p in problems if p.severity == "warning"}
         self.assertNotIn("check.rerun", warnings)

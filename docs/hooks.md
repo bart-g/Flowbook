@@ -70,7 +70,17 @@ Spec: §2.2 (records writes), §6.4 (authority), §7.4 (threat model), §8.8 (ga
 
 ### H2: approving a paid build (decision M2-6)
 
-The adapter passes the project's paid-build patterns at spawn (`--paid-build 'make deploy*'`).
+The project's paid-build patterns are the list `paid_builds` in `.flowbook/config.toml` (spec 6.5,
+decision M2-15), above the first `[table]`. A pattern has at most 1,000 bytes, and the whole list
+at most 8,192 as it stands in the hook command: a command that is too long cannot start, and then
+denies nothing. More is a config error.
+
+When a worker is started, the settings builder writes one `--paid-build '<pattern>'` for each
+pattern in the project config **and** in the config the task is pinned to. So a pattern taken out of
+the config still holds for an open task until a human runs `migrate`; a pattern added to the config
+holds for every worker started after that. If the task's record or its pinned config cannot be read,
+no settings are built. A worker that already runs keeps its list until it is started again.
+
 To approve one run, the human writes a file in `<project>/.flowbook/approvals/` (the hook
 denies agent writes there), for example `approve-1.json`:
 
@@ -102,9 +112,9 @@ in `flowbook/adapters/guards.py` (task HSI). `--settings` is no longer a native 
 check rebuilds the text with the Python that runs Flowbook and with authority, records and staging
 read from the project config, and refuses any difference. `--task`, `--project` (`repo`, or the
 worktree's main checkout) and `--worktree` must be the worker's; `--approvals` is absent or the project's own folder.
-The paid-build patterns have no key in the config yet, so the adapter cannot check them: the
-manager passes the patterns the human named (`skills/manager/backend.md`). Task PBK (decision
-M2-15) adds the key; the place to compare is marked `PBK (decision M2-15)` in `guards.py`.
+The `--paid-build` values must equal `settings.config_paid_builds(project, task)`: the project
+config's `paid_builds` and the task's pinned config's, in that order (decision M2-15, task PBK). A
+caller can neither add nor drop a pattern; the manager does not pass them.
 
 The settings file (`flowbook/adapters/hook_file.py`):
 
@@ -137,14 +147,17 @@ from flowbook.hooks import settings
 text = settings.worker_settings_json(
     task="<id>", project="<main checkout>", worktrees=["<home worktree>", ...],
     python="<python 3.11+>",            # default: the running one
-    paid_builds=[...])                  # the project's patterns; [] = H2 off
+    paid_builds=[...])                  # optional: more patterns than the configs list
 ```
 
 `text` is one JSON object, indented by 2, with a newline at the end. (`worker_settings(...)`
-returns the same as a dict.) Use absolute paths for `project`, `worktrees` and `python`. Authority
-and the records and staging folders are read from the project config here, at spawn, on the
-manager's side. The object has this exact shape and no other key (T29 added `statusLine` and the
-five usage hooks; `usage=False` gives the T16 shape, `PreToolUse` and `Stop` only):
+returns the same as a dict.) Use absolute paths for `project`, `worktrees` and `python`. Authority,
+the records and staging folders and the paid-build patterns are read from the project config here,
+at spawn, on the manager's side. The patterns of `settings.config_paid_builds(project, task)` (the
+project config's, then those only the task's pinned config has) are always in, first, each once; a
+caller can only add. Without a valid config, or when the pinned one cannot be read, the builder
+raises `ConfigError`; for a hook command over 64 KiB it raises `ValueError`. The object has this exact shape and no other key (T29 added `statusLine` and the five usage hooks;
+`usage=False` gives the T16 shape, `PreToolUse` and `Stop` only):
 
 ```json
 {"hooks": {

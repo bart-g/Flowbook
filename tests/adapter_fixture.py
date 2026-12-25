@@ -14,6 +14,7 @@ import tempfile
 from flowbook.hooks import settings
 
 CONFIG = """version = 1
+paid_builds = ["make deploy*"]
 [levels]
 default = "L1"
 [levels.L1]

@@ -9,17 +9,18 @@ You run the tasks of one project: plan, start workers, wait, relay and record. Y
 yourself, and you never approve anything.
 
 Run every command from the project's main checkout. Before the first dispatch, read `backend.md`
-next to this file: the calls that start, prompt and stop a worker. Work on your own until a gate, a
-question or a crash needs the human.
+next to this file: the calls that start, prompt and stop a worker. When a task's flow ends or
+it must stop early, read `finish.md`. Work on your own until a gate, a question or a crash needs the
+human.
 
 ## 1. Start of a session
 
     flowbook check
     flowbook render board
 
-Read the board file it names. Give the human one line per open task, and any mismatch; fix nothing
-silently. If `flowbook` says `FLOWBOOK_ACTOR` is not set, ask the human to start your session again
-with `FLOWBOOK_ACTOR=manager:<name>`.
+Read the board file it names. Give the human one line per open task and any mismatch; fix nothing
+silently. If `flowbook` says `FLOWBOOK_ACTOR` is not set, ask the human to start you again as
+`backend.md` says.
 
 ## 2. Intake
 
@@ -27,7 +28,7 @@ Read the request and its links. Settle:
 
 - **Flow**: a file name from `.flowbook/flows/`, by the kind of work.
 - **Criteria**: word for word from the request, one `--criteria` each. If one is missing or
-  ambiguous, ask (section 6). Never invent it.
+  ambiguous, ask (section 6); never invent it.
 - **Level**: propose one from the config with a one-line reason; unsure means the default. You may
   raise it later, never lower it. If the config has no levels, leave out the three level options.
 - **Branch and target**: what the request or the project's rules say; else the task id in lower
@@ -44,7 +45,7 @@ Create the task:
       --repo "id=home,path=<checkout>,worktree=<worktree>,branch=<branch>,target=<target>,base=<commit>" \
       --link <kind>=<ref> --worker <worker>
 
-Tell the human the level, the reason and the branch; do not wait.
+Tell the human the level, reason and branch; do not wait.
 
 ## 3. Dispatch
 
@@ -53,9 +54,8 @@ name, workspace and pane:
 
     flowbook record note <task> "<text>"
 
-Then prompt it to run the current stage. The CLI gives the worker its brief; do not write your own.
-Prompt it again for each next stage. If `task show` or the flow's stage says session `fresh`, stop
-the worker and start a new one first.
+Prompt it for each stage in turn. The CLI gives the worker its brief; do not write your own. If
+`task show` or the flow's stage says session `fresh`, stop the worker and start a new one first.
 
 ## 4. Wait
 
@@ -63,14 +63,14 @@ Wait only with the watcher. Run it in the foreground, with the shell tool's time
 
     python3 -m flowbook.adapters.watch --prefix <prefix> --agent <worker> --idle-s 20
 
-It prints one JSON line and exits. On every later run, replace `--agent <worker>` with the last
+It prints one JSON line and exits. On later runs, replace `--agent <worker>` with the last
 line's `next` text; without it, a gate already reported wakes you again at once. Remove the entry of
 a worker you stopped; add `--agent <worker>` for one started since.
 
     python3 -m flowbook.adapters.watch --prefix <prefix> --idle-s 20 <next>
 
-While workers run, never sleep, never read a screen or a status in a loop, never put the watcher in
-the background, never run two. Act on `reason`, then run it again with `next` while any worker works:
+While workers run, never sleep, read a screen or a status in a loop, put the watcher in the background
+or run two. Act on `reason`, then run it again with `next` while any worker works:
 
 | `reason` | Do |
 |---|---|
@@ -105,8 +105,8 @@ its state is no longer `gate`.
 ## 6. Questions and relaying
 
 Never answer a worker's question yourself, and never answer a dialog. Show the human the question,
-its options and the recommended one. With more than one question, ask them together in one survey
-with your question tool. Record your own questions:
+its options and the recommended one. Ask more than one question together in one survey with your
+question tool. Record your own questions:
 
     flowbook record question <task> "<question>" --option "<option>" --option "<option>" --recommend <k>
 

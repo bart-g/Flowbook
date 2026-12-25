@@ -10,6 +10,9 @@ raise_triggers = [
   "public_api_change",
 ]
 
+# Commands that cost money: hook H2 stops them until you approve the run. No list: H2 is off.
+# paid_builds = ["./release.sh*"]
+
 [records]
 path = ".flowbook/records"
 staging = ".flowbook/staging"

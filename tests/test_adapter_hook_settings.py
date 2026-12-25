@@ -87,7 +87,7 @@ class Accepted(Base):
     def test_paths_with_spaces_and_globs_pass_and_come_back_whole(self):
         wt = "/scratch/my repo/wt a"
         text = built(project=F.project("my repo"), worktrees=[wt, "/scratch/second"],
-                     paid_builds=["make deploy*", "npm run ship"])
+                     )                                  # the glob pattern comes from the config
         fake, go = self.spawn(text, path=wt, repo_workspace="w0", repo=F.project("my repo"),
                               branch="b", base="main")
         go()
@@ -161,7 +161,9 @@ class HandMade(Base):
     def test_bad_task_id_is_refused(self):
         for task in ("../x", "", "-x", "T 1"):
             with self.subTest(task=task):
-                self.refused(built(task=task), task=task, code=None)
+                # PBK: the builder refuses a bad task id itself, so change a good text by hand
+                text = built().replace("--task T1", "--task " + json.dumps(shlex.quote(task))[1:-1])
+                self.refused(text, task=task, code=None)
 
     def refused(self, text, path=WT, code="bad_hook_settings", **kw):
         if code is not None:
@@ -195,7 +197,8 @@ class HandMade(Base):
                 self.refused(text)
 
     def test_a_very_long_text_is_refused(self):
-        self.refused(built(paid_builds=["make x%05d" % i for i in range(5000)]))
+        # PBK: the builder refuses a hook command over 64 KiB itself; pad a good text by hand
+        self.refused(built() + " " * G.MAX_HOOK_TEXT)
 
 
 class TrustedInputs(Base):
@@ -237,6 +240,15 @@ class TrustedInputs(Base):
         fake, go = self.spawn(built(approvals=own))
         self.assertEqual(go()["state"], "idle")
 
+    def test_the_paid_build_list_is_the_configs(self):
+        """PBK (decision M2-15): the caller can neither add a pattern nor drop one."""
+        self.assertEqual(S.config_paid_builds(PROJECT, "T1"), ["make deploy*"])
+        e = self.refused(built(paid_builds=["make extra*"]))
+        self.assertIn("--paid-build", str(e))
+        self.refused(built().replace(" --paid-build 'make deploy*'", ""))
+        fake, go = self.spawn(built())
+        self.assertEqual(go()["state"], "idle")
+
     def test_another_task_is_refused(self):
         self.refused(built(task="OTHER"))
         self.refused(built(), task="T2")
@@ -248,7 +260,7 @@ class TrustedInputs(Base):
 
     def test_a_project_without_config_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            e = self.refused(built(project=d, authority={}, records=d + "/r", staging=d + "/s"),
+            e = self.refused(built().replace(PROJECT, d),         # PBK: the builder needs a config
                              repo_workspace="w0", repo=d, branch="b", base="main")
             self.assertIn("config", str(e))
 
@@ -312,7 +324,7 @@ class Quoting(Base):
             for field in ("project", "worktree", "paid_build", "records", "authority"):
                 kw, path = {}, WT
                 if field == "project":
-                    kw.update(project="/scratch/" + v, authority={}, records="/r", staging="/s")
+                    kw["project_as"] = "/scratch/" + v
                 elif field == "worktree":
                     path = "/scratch/" + v
                     kw["worktrees"] = [path]
@@ -323,10 +335,14 @@ class Quoting(Base):
                 else:
                     kw.update(authority={"commit": v}, records="/r", staging="/s")
                 with self.subTest(field=field, v=v):
-                    self.refused(built(**kw), path=path)
+                    project_as = kw.pop("project_as", None)       # PBK: the builder refuses a
+                    text = built(**kw)                            # folder with no config, so put
+                    if project_as:                                # the path in a good text
+                        text = text.replace(PROJECT, project_as)
+                    self.refused(text, path=path)
 
     def test_accepted_inline_text_has_no_shell_active_character(self):
-        for kw, path in (({}, WT), ({"worktrees": ["/s/a b"], "paid_builds": ["make x*"]}, "/s/a b")):
+        for kw, path in (({}, WT), ({"worktrees": ["/s/a b"]}, "/s/a b")):   # pattern: the config's
             fake, go = self.spawn(built(**kw), path=path)
             go()
             with open(fake.agents["t1"]["args"][3]) as f:

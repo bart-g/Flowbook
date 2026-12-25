@@ -152,7 +152,7 @@ class Refusals(Base):
         b, fake = self.spawn()
         before = files()
         with self.assertRaises(H.Refused) as cm:
-            self.spawn(F.hooks(WT, paid_builds=["make x*"]), fake=fake)
+            self.spawn(F.hooks(WT, usage=False), fake=fake)
         self.assertEqual(cm.exception.code, "name_in_use")
         self.assertEqual(files(), before)
 

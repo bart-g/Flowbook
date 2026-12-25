@@ -159,12 +159,15 @@ def check_hook_settings(text, path, task, repo=None, *, name, tag=None):
     own = os.path.join(project, ".flowbook", "approvals")
     if kw.get("approvals", own) != own:
         raise no(f"--approvals must be left out or be {own}, which agents cannot write")
-    # PBK (decision M2-15): once the project config has a key for the paid-build patterns,
-    # compare kw["paid_builds"] with it here and refuse any difference. Until then the list is
-    # the caller's (the manager skill asks the human once per project).
     inputs = dict(python=sys.executable, paid_builds=kw["paid_builds"],
                   approvals=kw.get("approvals"), usage="statusLine" in obj)
     try:
+        # PBK (decision M2-15): the --paid-build list is the project config's and the task's
+        # pinned config's, in the builder's order; a caller can neither drop nor add a pattern.
+        listed = settings.config_paid_builds(project, task)
+        if kw["paid_builds"] != listed:
+            raise no(f"--paid-build is not the list of the project config and the task's pinned "
+                     f"config {listed!r}")
         rebuilt = settings.worker_settings_json(task, project, worktrees, **inputs)
         file = os.path.join(settings._from_config(project)[1].path, "usage", "settings",
                             name + (f"-{tag}" if tag else "") + ".json")
