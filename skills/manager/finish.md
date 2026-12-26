@@ -21,7 +21,13 @@ Then wait for their link. With `agent`, the worker did it in the last stage, and
 the link. A task with nothing to publish skips to section 3.
 
 Drafts for posting are approved by number. The human does this in their own terminal:
-`flowbook human post <task> <numbers>`.
+`flowbook human post <task> <numbers>`. An approval posts nothing. After an approved draft is posted,
+the human records where, also in their own terminal:
+`flowbook human posted <task> <n> --ref <ref>`. Never record that on your own word.
+
+When the human does not want a draft, or it must change, withdraw it. A changed draft gets a new number:
+
+    flowbook record withdraw <task> <n> --reason "<reason>"
 
 ## 2. Ship
 
@@ -47,9 +53,9 @@ human says it is finished. Do it before anyone removes the worktree: the CLI com
 
     flowbook task close <task> --reason "<reason>"
 
-It refuses while a gate, a question or a draft is open; tell the human which. No command marks a
-draft posted or withdrawn yet, so a task with a draft stays open unless the human cancels it. If the
-worktree changed since the ship, start a round (section 4) or ask the human to put it back.
+It refuses while a gate, a question or a draft is open; tell the human which. A draft is open until
+it is posted or withdrawn (section 1). If the worktree changed since the ship, start a round
+(section 4) or ask the human to put it back.
 
 Then stop the worker if it still runs, draw the board again, and tell the human that the worktree and
 the branch are free to remove. Do not remove them yourself.
@@ -65,6 +71,7 @@ A shipped task gets feedback that needs a change:
 
 `<reason>` is the feedback in short; `<source>` is where it came from. The note holds the feedback
 word for word: the brief does not show the reason, and the worker finds the note in the task.
+If the worktree, branch or base is new, add `--repo` with all its fields, as in `task new`.
 
 The task is `ready` again at the flow's entry stage, `execute` in the default flows, and every active
 gate from there on applies again. Dispatch as in `SKILL.md` section 3. The worker is gone, so start a

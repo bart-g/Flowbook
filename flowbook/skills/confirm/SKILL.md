@@ -54,6 +54,11 @@ draft:
 
     flowbook record draft <task> <draft> --target <target>
 
+A recorded draft cannot be edited. If it is wrong, withdraw it and record a new one. The task cannot
+close while a draft is neither posted nor withdrawn:
+
+    flowbook record withdraw <task> <n> --reason "<reason>"
+
 ## The handoff
 
 The human reads it at the gate. `Next` says what you recommend: ship, or go back, to which stage
