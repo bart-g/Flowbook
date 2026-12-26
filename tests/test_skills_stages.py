@@ -7,6 +7,7 @@ gets every check here. These tests check, for each stage of each flow:
 - its "Output contract" section names the outputs, checks and `read_only` value of the flow;
 - every `flowbook ...` command it names parses with the real parser, and none is human-only;
 - it says "use the CLI", and never tells the worker to edit `task.md`, a Version field or records;
+- the `review` flow has the rules of decisions M2-18 and M2-23: it never fixes, posts or re-raises;
 - it names no tool, points to the worker protocol, and is under 1,000 words (decision M2-2).
 """
 
@@ -28,8 +29,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from test_skills_worker import (  # noqa: E402
     FORBIDDEN_COMMANDS, FORBIDDEN_NAMES, commands, parse_problem)
 
-FLOWS = ("bug", "feature", "task")              # T19 adds "review"
-WAITING_FOR_T19 = {"flows.review.context", "flows.review.drafts", "flows.review.post"}
+FLOWS = ("bug", "feature", "task", "review")
 CEILING = 1000
 SKILLS = config.PACKAGE_DIR / "skills"
 TEMPLATES = config.PACKAGE_DIR / "templates" / "flows"
@@ -73,8 +73,11 @@ class PerSkill(unittest.TestCase):
 
     @per_skill
     def test_outputs_match_every_flow(self, sid, uses, text):
-        named = dict(re.findall(r"(?m)^- `([^`]+)`: (required|optional)\b", contract(text)))
+        rows = re.findall(r"(?m)^- `([^`]+)`: (required|optional)( in the `review` flow"
+                          r"| in the other flows)?\b", contract(text))
         for flow, st in uses:
+            skip = " in the other flows" if flow == "review" else " in the `review` flow"
+            named = {path: need for path, need, where in rows if where != skip}
             want = {o["path"]: "required" if o.get("required") else "optional"
                     for o in st.get("outputs", [])}
             self.assertEqual(named, dict(want, **{"handoff.md": "required"}), flow)
@@ -128,8 +131,7 @@ class FreshProject(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(["init", "--dir", tmp, "--write"]), 0)
             cfg, problems = config.validate_project(Path(tmp))
-            missing = {p.where for p in problems if p.code == "skill.missing"}
-            self.assertLessEqual(missing, WAITING_FOR_T19)
+            self.assertEqual([str(p) for p in problems], [])
             for flow in FLOWS:
                 for st in cfg["flows"][flow]["stages"]:
                     self.assertEqual(config.resolve_skill(tmp, st), SKILLS / st["id"] / "SKILL.md")
@@ -137,6 +139,30 @@ class FreshProject(unittest.TestCase):
     def test_no_skill_without_a_stage(self):
         shipped = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
         self.assertEqual(shipped - set(stages()), set())
+
+
+class ReviewFlow(unittest.TestCase):
+    def flat(self, sid):
+        return " ".join(read(sid).split())
+
+    def test_known_findings_are_numbered_marked_and_not_raised_again(self):     # M2-23
+        self.assertIn("K1", read("context"))
+        for word in ("known-findings.md", "fixed", "still open", "as new"):
+            self.assertIn(word, self.flat("review"))
+
+    def test_drafts_go_to_the_outbox(self):
+        self.assertTrue([c for c in commands(read("drafts")) if "record draft" in c])
+
+    def test_a_draft_is_withdrawn_with_the_cli(self):                          # M2-24
+        for sid in ("drafts", "post"):
+            self.assertTrue([c for c in commands(read(sid)) if "record withdraw" in c], sid)
+
+    def test_post_waits_for_the_human_who_records_it_as_posted(self):
+        text = self.flat("post")
+        self.assertIn("approved", text)
+        self.assertIn("only the human records this", text)
+        self.assertIn("`human posted`", text)
+        self.assertIn("`--ref`", text)
 
 
 if __name__ == "__main__":

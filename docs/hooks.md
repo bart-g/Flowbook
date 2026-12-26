@@ -64,6 +64,7 @@ Spec: §2.2 (records writes), §6.4 (authority), §7.4 (threat model), §8.8 (ga
 | H1 posts | `gh`/`glab` writes, `gh api` with a body or write method, HTTP writes (`curl -d/-F/-T/-K/--json/-X POST`, `wget --post-*`, `http POST`), `git send-email`, MCP tools with any write word in the action name or no read prefix; change requests under `open_change_request` | `gh pr view/list/diff/checks`, `gh api` GET, `curl` GET, MCP `get_*`, `list_*`, `*_read` with no write word, `flowbook record draft` |
 | H2 paid builds | a command that matches a paid-build pattern, unless authority is `agent` or a valid approval file exists | every other command; with no patterns, H2 does nothing |
 | H3 gate lock | while the task is `gate`, `shipped` or `closed`: any tool write inside the task's worktrees and every shell command that is not read-only | reads, `flowbook`, the staging folder, paths outside the worktrees |
+| H3 read only | while the stage is read only (`task status --json` says `read_only`, decision M2-21): the edit tools on files in the task's worktrees | reads, every shell command the other rules allow, the staging folder, paths outside the worktrees |
 | H4 | ending a turn without a line that starts with `STATUS:` (once; then a message) | a turn that ends with the report |
 | `human` | see design rule 5 | `flowbook human ... --code <code>`, help, every other verb |
 | Protected paths | see design rule 3 | reads of them; `flowbook` writing records |
@@ -348,6 +349,7 @@ Names in brackets are the findings of the independent review (round 2).
 | **Links and chains inside an allowed target** (NS6, NB1, what is left) | an archive unpacked into `vendor` where an earlier step put a link to a protected place; `mv` of a parent folder by a program the hook does not know |
 | **Tool inputs with other field names** (NS10, what is left) | a bare file name (`app.py`) is checked in `file_path` and `notebook_path`; in an unknown field only a value with `/`, `~` or a leading `.` counts as a path |
 | **Approvals** (NN3) | an approval is used up when the hook lets the call through, even if Claude Code's own permission prompt then stops it. One approval covers one call text, which may name the build twice |
+| **Worktree changes in a read-only stage** (M2-21) | every write through the shell (`echo x > app.py`, `sed -i`, `rm`, a script, a formatter, `git restore`): the shell stays open for builds and tests. `flowbook stage done` refuses if the worktree then differs from the stage start. A change made between two stages is not noticed by any check |
 | **The turn report** (NN4) | H4 accepts any text after `STATUS:`, and lets the second try end |
 | **The usage side file and the turn-end guard** (T29) | They fail open: a broken hook writes nothing. The numbers come from Claude Code's own hook inputs and are not checked. The guard is a reminder, not a barrier: stopping twice, writing the off marker (manager sessions have no enforcement hooks), a fake watcher, or text sent into the manager's pane all get past it (see "The manager turn-end guard") |
 | **Locking folders** (NN5) | `chmod 000 .`: it stops work, it does not change records |

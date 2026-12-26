@@ -167,10 +167,6 @@ class ManagerStart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(["init", "--dir", tmp, "--write"]), 0)
-            for sid in ("context", "drafts", "post"):      # the review flow's skills: T19
-                path = Path(tmp, ".flowbook", "skills", sid, "SKILL.md")
-                path.parent.mkdir(parents=True)
-                path.write_text("# stage\n", encoding="utf-8")
             argv = shlex.split(fill_with(inner, dict(PLACEHOLDERS, checkout=tmp)))
             self.assertEqual(argv[:3], ["python3", "-m", "flowbook.hooks.settings"])
             out, err = io.StringIO(), io.StringIO()

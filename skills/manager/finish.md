@@ -35,8 +35,11 @@ When the change request is open:
 
     flowbook task ship <task> --link change-request=<ref>
 
-The task is now `shipped`: it waits for its review. Stop the worker (`backend.md`). Keep the worktree
-and the branch.
+For a `review` task, "open" means that the human posted the drafts they picked, and the link is the
+reviewed change. Of section 1, only the last paragraph applies.
+
+The task is now `shipped`: it waits for its review, or in the `review` flow for the author. Stop the
+worker (`backend.md`). Keep the worktree and the branch.
 
 If the CLI refuses, it names the reason:
 
@@ -73,9 +76,13 @@ A shipped task gets feedback that needs a change:
 word for word: the brief does not show the reason, and the worker finds the note in the task.
 If the worktree, branch or base is new, add `--repo` with all its fields, as in `task new`.
 
-The task is `ready` again at the flow's entry stage, `execute` in the default flows, and every active
-gate from there on applies again. Dispatch as in `SKILL.md` section 3. The worker is gone, so start a
-new one in the same worktree. When the round reaches the end, start again at section 1.
+For a `review` task the feedback is the author's new version or answer. The worker cannot bring the
+new version into the worktree, so ask the human to do it before you start the round.
+
+The task is `ready` again at the flow's entry stage (`context` in the `review` flow, `execute` in the
+other default flows), and every active gate from there on applies again. Dispatch as in `SKILL.md`
+section 3. The worker is gone, so start a new one in the same worktree. When the round reaches the
+end, start again at section 1.
 
 If the feedback asks for something the criteria do not cover, ask the human first: a new task, or new
 criteria. The human changes criteria in their own terminal:

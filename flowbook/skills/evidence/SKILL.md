@@ -1,6 +1,6 @@
 ---
 name: evidence
-description: Last stage of the bug, feature and task flows. List the evidence and the result of each criterion.
+description: Last stage of every default flow. List the evidence and the result of each criterion.
 ---
 
 # Stage: evidence
@@ -45,6 +45,11 @@ attempts, name the one that counts.
 **Not done**: findings left open, accepted failures, follow-up work. Or "none".
 
 **Change request**: its link, or "not opened yet".
+
+In the `review` flow, step 3 does not apply: the change is not yours. Under **Change request** give
+the link and the version you reviewed, and add **Drafts**, one row each: number, finding, state as
+the task shows it now, and the link if it was posted. A draft that is still `drafted` or `approved`
+belongs under **Not done** too.
 
 "Met" needs a proof in the evidence. "It should work" is "not checked".
 
