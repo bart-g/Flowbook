@@ -46,7 +46,8 @@ def _ship(c, a):
 
 
 def _round(c, a):
-    ops.round_start(c, a.id, reason=a.reason, source=a.source, entry=a.entry)
+    ops.round_start(c, a.id, reason=a.reason, source=a.source, entry=a.entry,
+                    repos=[kv(r) for r in a.repo] or None)
     print(f"{a.id}: new round started")
 
 
@@ -101,6 +102,8 @@ def register(subparsers):
     r.add_argument("--reason", required=True)
     r.add_argument("--source", required=True)
     r.add_argument("--entry")
+    r.add_argument("--repo", action="append", default=[],
+                   help="the full new list, fields as in `task new` (default: no change)")
     r.set_defaults(func=run(_round))
 
     c = sub.add_parser("close", help="task.closed done")

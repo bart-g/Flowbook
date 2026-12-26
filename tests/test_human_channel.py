@@ -130,6 +130,7 @@ class HumanOnlyList(unittest.TestCase):
     def test_actions_a_code_may_bind(self):
         self.assertIn("task.closed", humanonly.ACTIONS)
         self.assertIn("question.answered", humanonly.ACTIONS)
+        self.assertIn("outbox.posted", humanonly.ACTIONS)
         self.assertNotIn("note.added", humanonly.ACTIONS)
 
 
@@ -225,10 +226,10 @@ class NoFlagOrVariableMakesAHumanEvent(hh.Base):
         human = parser._subparsers._group_actions[0].choices["human"]
         kinds = human._subparsers._group_actions[0].choices
         self.assertEqual(sorted(kinds), sorted([
-            "approve", "changes", "back", "lower", "post", "cancel", "retype", "reopen",
+            "approve", "changes", "back", "lower", "post", "posted", "cancel", "retype", "reopen",
             "criteria", "migrate", "supersede", "answer"]))
         allowed = {"-h", "--help", "--code", "--comment", "--reason", "--level", "--entry",
-                   "--criteria", "--repo", "--gate"}
+                   "--criteria", "--repo", "--gate", "--ref"}
         for name, p in kinds.items():
             opts = {o for a in p._actions for o in a.option_strings}
             with self.subTest(kind=name):

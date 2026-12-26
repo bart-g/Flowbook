@@ -13,8 +13,9 @@ HUMAN_ONLY = frozenset({
 })
 
 # Event types a one-time code may be bound to (§3.4 `approval.code_issued.action`): every
-# human-only event, including the two that are human-only only for some data.
-ACTIONS = HUMAN_ONLY | {"task.closed", "question.answered"}
+# human-only event, including the two that are human-only only for some data, and `outbox.posted`,
+# which is human-only unless a pack adapter (`cli`) writes it (`events.CATALOGUE` allows no other).
+ACTIONS = HUMAN_ONLY | {"task.closed", "question.answered", "outbox.posted"}
 
 
 def is_human_only(type_, data):

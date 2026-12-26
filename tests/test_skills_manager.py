@@ -139,7 +139,8 @@ class Finish(unittest.TestCase):
     def test_commands_are_named(self):
         named = {" ".join(shlex.split(fill(c))[1:3]) for c in commands(read("finish.md"))}
         for needed in ("task ship", "task close", "task round", "task cancel", "task status",
-                       "human cancel", "human reopen", "human supersede", "human post"):
+                       "human cancel", "human reopen", "human supersede", "human post", "human posted",
+                       "record withdraw"):
             self.assertIn(needed, named)
 
     def test_the_skill_points_to_it_once(self):
