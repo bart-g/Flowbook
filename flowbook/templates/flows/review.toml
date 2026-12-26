@@ -1,4 +1,6 @@
 # Default flow: review of someone else's change. Read-only. Gates findings and respond (spec 6.1).
+# Shipped means posted, waiting for the author. A new version starts a round from `context`.
+rounds = { entry = "context" }
 
 [gates]
 findings = "after review"

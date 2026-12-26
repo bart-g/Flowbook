@@ -871,6 +871,9 @@ Human-only. Allowed in `ready` or `gate`; a running or blocked attempt is aborte
   on the change request leads to `round.started` (manager), which moves the cursor to `entry`.
   The round then runs to the end of the flow again, and every active gate from `entry` onward
   applies again in the new round. Gates before `entry` keep their answers.
+- **Known findings (`review` flow, decision M2-23).** The `context` stage lists in
+  `known-findings.md` the findings of earlier rounds and the findings already on the change. The
+  `review` stage marks each one as fixed or still open and never raises it again as new.
 - **Reopen after the change is merged.** `task.reopened` is human-only and starts the next round at
   `entry_stage` (default: the flow's `rounds.entry`, else the first stage). Use it when the scope is
   the same. For new scope, create a new task with `follows: <id>`.
@@ -894,6 +897,8 @@ and starts a new attempt.
 The client adapter's gate lock (hook H3) blocks worktree edits while the folded state of the task
 that owns the worktree is `gate`, `shipped` or `closed`. It reads the state from a read-only
 command (`wf status <task> --json`, which prints the folded state, cursor and pending gates).
+The same command reports `read_only`, and while it is true the hook also denies the edit tools on
+files in the task's worktrees, the staging folder left open (decision M2-21).
 
 ### 8.9 Outbox drafts
 

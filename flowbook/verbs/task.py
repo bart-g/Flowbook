@@ -2,7 +2,7 @@
 
 import json
 
-from .. import ops, taskmd
+from .. import machine, ops, taskmd
 from ..verbkit import kv, run
 
 
@@ -25,6 +25,16 @@ def _show(c, a):
     print(taskmd.render(st, c.records.load_snapshot(st["config_version"])), end="")
 
 
+def _read_only(c, st):
+    """True while the worker may not change the worktree (hook H3, decision M2-21): the `read_only`
+    value of the running stage, else of the stage at the cursor; at the end of the flow, true when
+    every stage is read only."""
+    flow = machine.flow_def(c.records.load_snapshot(st["config_version"]), st["flow"])
+    sid = st["running"]["stage"] if st["running"] else st["cursor_stage"]
+    stages = flow["stages"] if sid is None else [machine.stage_def(flow, sid)]
+    return all(s.get("read_only") is True for s in stages)
+
+
 def _status(c, a):
     st = ops.load(c, a.id)
     if not st["exists"]:
@@ -32,7 +42,8 @@ def _status(c, a):
     view = {"task": a.id, "state": st["state"], "resolution": st["resolution"],
             "cursor": st["cursor_stage"], "round": st["round"], "level": st["level"],
             "pending_gates": sorted(st["pending"]),
-            "running": st["running"] and {k: st["running"][k] for k in ("stage", "attempt")}}
+            "running": st["running"] and {k: st["running"][k] for k in ("stage", "attempt")},
+            "read_only": _read_only(c, st)}
     if a.json:
         print(json.dumps(view, sort_keys=True))
     else:

@@ -1,4 +1,5 @@
-"""T16 H3: worktree edits are denied while the task is at a gate, shipped or closed (spec §8.8).
+"""T16 H3: worktree edits are denied while the task is at a gate, shipped or closed (spec §8.8),
+and edits of worktree files while the stage is read only (decision M2-21).
 Unit tests use a fake status read; one test runs the real `flowbook task status --json`."""
 
 import os
@@ -84,6 +85,59 @@ class Open(HookBase):
                                              "old_string": "a", "new_string": "b"}, ctx))
 
 
+class ReadOnlyStage(HookBase):
+    """Decision M2-21: during a read-only stage the worker cannot use the edit tools on the
+    worktree. The shell is not judged: its lock is for `gate`, `shipped` and `closed` only."""
+
+    READ_ONLY = True
+
+    def status(self, task):
+        return dict(super().status(task), read_only=self.READ_ONLY)
+
+    def edit(self, *parts):
+        return self.tool("Edit", {"file_path": os.path.join(self.root, *parts),
+                                  "old_string": "hi", "new_string": "yo"})
+
+    def test_edit_tools_denied_in_every_open_state(self):
+        for state in ("running", "blocked", "ready"):
+            with self.subTest(state=state):
+                self.STATE = state
+                r = self.edit("app.py")
+                self.assertIsNotNone(r)
+                for word in ("H3", "read only", "staging"):
+                    self.assertIn(word, r)
+                self.assertIsNotNone(self.tool("Write", {
+                    "file_path": os.path.join(self.root, "new.py"), "content": ""}))
+                self.assertIsNotNone(self.tool("NotebookEdit", {
+                    "notebook_path": os.path.join(self.root, "n.ipynb"), "new_source": ""}))
+
+    def test_nearest_normal_work_allowed(self):
+        out = os.path.join(self.root, ".flowbook", "staging", "T1", "x.md")
+        self.assertIsNone(self.edit(".flowbook", "staging", "T1", "x.md"))
+        self.assertIsNone(self.tool("Read", {"file_path": os.path.join(self.root, "app.py")}))
+        self.assertIsNone(self.tool("Write", {
+            "file_path": os.path.join(self.tmp, "elsewhere.txt"), "content": ""}))
+        for cmd in ("make test", "npm test", "python3 tools/check.py", "cat app.py",
+                    "git diff", f"echo x > {out}", "make test > .flowbook/staging/T1/tests.log",
+                    "python3 -m unittest 2> test.log", "make test > /dev/null 2>&1",
+                    "flowbook stage done T1"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(cmd)
+
+    def test_a_stage_that_may_change_files_is_open(self):
+        self.READ_ONLY = False
+        self.assertIsNone(self.edit("app.py"))
+        self.assertAllowed("echo x > app.py")
+
+    def test_the_gate_lock_still_wins(self):
+        self.STATE = "gate"
+        self.assertDenied("make test", "H3", "gate")
+
+    def test_status_is_read_only_when_needed(self):
+        self.assertAllowed("git status")
+        self.assertEqual(self.status_calls, 0)
+
+
 class RealStatusRead(unittest.TestCase):
     """The default reader runs `flowbook task status <id> --json` in a real project; the real
     hook program then denies an edit at the plan gate."""
@@ -131,6 +185,16 @@ class RealStatusRead(unittest.TestCase):
            f"id=home,path={root},worktree={root},branch=main,target=main,base={base}",
            actor="manager:mgr")
         self.assertEqual(reader("T1")["state"], "ready")
+        edit = pre("Edit", {"file_path": os.path.join(root, "app.py"), "old_string": "x",
+                            "new_string": "y"}, root)
+        fb("task", "new", "T2", "--title", "t", "--flow", "review", "--goal", "g", "--output", "o",
+           "--level", "L2", "--worker", "fb-w2", "--repo",
+           f"id=home,path={root},worktree={root},branch=main,target=main,base={base}",
+           actor="manager:mgr")
+        fb("stage", "start", "T2", actor="worker:fb-w2")
+        self.assertIs(reader("T2")["read_only"], True)
+        p = run_hook("pre-tool-use", edit, "--task", "T2", "--project", root, "--worktree", root)
+        self.assertIn("read only", p.stdout, p.stderr)       # a review task never edits code
         for stage, out in (("understand", "context.md"), ("plan", "PLAN.md")):
             fb("stage", "start", "T1", actor="worker:fb-w1")
             d = os.path.join(root, ".flowbook", "staging", "T1", f"{stage}-1")
@@ -141,8 +205,6 @@ class RealStatusRead(unittest.TestCase):
                 f.write("## Status\ndone\n\n## Done\nx\n\n## Next\ny\n")
             fb("stage", "done", "T1", actor="worker:fb-w1")
         self.assertEqual(reader("T1")["state"], "gate")
-        edit = pre("Edit", {"file_path": os.path.join(root, "app.py"), "old_string": "x",
-                            "new_string": "y"}, root)
         p = run_hook("pre-tool-use", edit, "--task", "T1", "--project", root,
                      "--worktree", root)
         self.assertIn("H3", p.stdout, p.stderr)
