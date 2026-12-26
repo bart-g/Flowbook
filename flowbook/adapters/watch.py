@@ -10,8 +10,8 @@ model and sends nothing to any pane: it lists agents, reads screens and listens 
 Reasons (the wakes, exit 0):
   gate      a worker's turn ended at a gate (its report says STATUS: waiting, GATE:, or the CLI
             printed "gate requested:")
-  question  a worker waits for a person: a dialog (permission, survey, trust, other) or its report
-            says STATUS: blocked
+  question  a worker waits for a person: a dialog (permission, survey, trust, auto_mode, other)
+            or its report says STATUS: blocked
   idle      a worker's turn ended and nothing happened for --idle-s (its screen class says why:
             idle, unknown, or background when a background command ran longer than --background-s)
   crash     a watched agent is gone (exit and crash look the same), runs in another pane now, was
@@ -43,15 +43,14 @@ import time
 from flowbook.adapters.guards import DIALOG_TAIL, NAME_RE, classify_screen
 from flowbook.adapters.herdr import (HerdrBackend, HerdrError, SocketTransport, Unreachable,
                                      socket_path)
-from flowbook.adapters.herdr_events import CALL_S, CONNECT_S, HerdrEvents
+from flowbook.adapters.herdr_read import CALL_S, CONNECT_S, Reader
 
 WAKES = ("gate", "question", "idle", "crash")
 MAX_SECONDS = 86400
 GRACE_S = 5                        # main ends a run that is this much past --max-s
 EXIT = {"gate": 0, "question": 0, "idle": 0, "crash": 0, "limit": 1, "error": 2}
-CLASSES = ("permission", "survey", "trust", "dialog", "working", "background", "gate", "question",
-           "idle", "unknown")
-DIALOGS = ("permission", "survey", "trust", "dialog")
+DIALOGS = ("permission", "survey", "trust", "auto_mode", "dialog")
+CLASSES = DIALOGS + ("working", "background", "gate", "question", "idle", "unknown")
 TURN_ENDED = ("idle", "done")
 WAITING = "agent_waiting_input"
 BOX_ZONE = 8                       # the input box is judged in the last lines only
@@ -376,7 +375,7 @@ def main(argv=None):
     try:
         a = parser().parse_args(argv)
         backend = HerdrBackend(SocketTransport(a.socket or socket_path(a.session)))
-        watcher = Watcher(HerdrEvents(backend), dict(a.agent), a.prefix, a.idle_s, a.poll_s,
+        watcher = Watcher(Reader(backend), dict(a.agent), a.prefix, a.idle_s, a.poll_s,
                           a.background_s, a.down_s, a.max_s, seen=dict(a.seen), since=dict(a.since))
         # Each call is bounded by the time left, but a server that trickles bytes restarts a socket
         # timeout with each one. The alarm ends such a run, so the line is always printed in time.

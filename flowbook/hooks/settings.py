@@ -1,8 +1,8 @@
 """The per-worker Claude Code settings that carry the hooks (T16 AC5, G1 decision 9).
 
 `worker_settings_json(...)` builds the text when a worker is started; the backend adapter checks
-it and passes it inline, `claude --settings '<json>'` (decision M2-10; docs/hooks.md says what it
-returns and what the adapter must check). Nothing in `~/.claude` changes; the
+it, writes it to a settings file itself and passes `claude --settings <file>` (decisions M2-10
+and M2-14; docs/hooks.md says what it returns and what the adapter must check). Nothing in `~/.claude` changes; the
 backend's own Claude integration is not used. Hooks from `--settings` add to the user's own hooks.
 
 Everything the hooks decide on is fixed here, at spawn (review B1): authority, the records and

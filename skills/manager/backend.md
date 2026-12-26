@@ -19,26 +19,30 @@ s="$(python3 -m flowbook.hooks.settings manager --project <checkout> --prefix <p
 ## Start a worker
 
 `<worker-skill-folder>` is the absolute path of `../worker` next to this folder. `<model>` is the
-one the human named, else `sonnet`.
+one the human named, else `sonnet`. The paid-build patterns come from the project config
+(`paid_builds`); do not pass them.
 
 ```sh
 python3 - <<'EOF'
-import os, tempfile
 from flowbook.adapters.herdr import HerdrBackend
 from flowbook.hooks import settings
-hooks = os.path.join(tempfile.mkdtemp(prefix="flowbook-"), "worker.json")
-with open(hooks, "w") as f:
-    f.write(settings.worker_settings_json("<task>", "<checkout>", ["<worktree>"], settings_file=hooks))
-print(HerdrBackend().spawn("<worker>", model="<model>", actor="worker:<worker>",
+hooks = settings.worker_settings_json("<task>", "<checkout>", ["<worktree>"])
+print(HerdrBackend().spawn("<worker>", model="<model>", actor="worker:<worker>", task="<task>",
     repo="<checkout>", branch="<branch>", base="<target>", path="<worktree>",
-    args=["--settings", hooks, "--add-dir", "<worker-skill-folder>"]))
+    hook_settings=hooks, args=["--add-dir", "<worker-skill-folder>"]))
 EOF
 ```
 
-This makes the worktree and the branch, and starts the worker with Flowbook's hooks. Put the
-`workspace` and `pane` it prints into the note. To start a new worker in a worktree that exists,
-replace `repo`, `branch` and `base` with `workspace="<that workspace>"`.
+This makes the worktree and the branch, writes the worker's settings file and starts the worker
+with Flowbook's hooks; it never starts one without them. Never pass a settings file yourself.
+Put the `workspace` and `pane` it prints into the note. To start a new worker in a worktree that
+exists, replace `branch` and `base` with `workspace="<that workspace>"` and keep `repo`.
 
+- `bad_hook_settings`: pass the builder's text unchanged, from this block. If it names
+  `--paid-build`, the project config changed: build the text again.
+- `line_too_long`: the start command is too long for the terminal; ask the human for shorter
+  paths.
+- `hook_file`: the settings file could not be written; tell the human the path it names.
 - `trust_dialog`: the worker waits at Claude's folder-trust question. Only the human answers it, in
   the workspace the refusal names. Note that workspace. After the answer the worker is idle: do not
   start it again, send it the first message.
@@ -54,7 +58,8 @@ EOF
 ```
 
 `timed_out: True` with `state: working` is the normal result: the worker is busy. Now wait with the
-watcher. `busy` or `dialog` means nothing was sent. The messages:
+watcher. `busy`, `dialog` or `bad_text` means nothing was sent; a message never starts with `!`,
+which Claude would run as a shell command. The messages:
 
 - First: "Read `<worker-skill-folder>/SKILL.md` and follow it. You are the worker for task
   `<task>`. Run its current stage, then end your turn."

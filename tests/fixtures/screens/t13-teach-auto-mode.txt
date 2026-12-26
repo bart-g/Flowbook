@@ -1,0 +1,39 @@
+  Read 1 file (ctrl+o to expand)
+
+⏺ Task bug-1 is waiting at the plan gate. I have not approved it, and only you can.
+
+  Ticket: BUG-1, items exactly at their reorder level are missing from the "Reorder:" list.
+  Setup: flow bug, level L2 (default, since this is a small bug fix), branch bug-1 from main, worktree inventory-bug-1.
+  Worker inventory-bug-1 runs on haiku and is idle at the gate.
+
+  What the worker found:
+  - Root cause: inventory/stock.py:56 uses < where the docstring says "at or below". The fix is <=.
+  - Plan: a one-character change in needs_reorder, plus a boundary test in tests/test_stock.py (EDGE, quantity 2, level
+    2, must be listed). An optional report-level test is included if it stays small.
+  - Side effects: A-101 (10 == 10) will now appear in the sample report. test_report_on_sample_file should still pass.
+    needs_reorder is public, so external callers will see the new boundary items. That is a behaviour change to mention
+    in the handoff.
+  - Out of scope: no commit, push or change request.
+
+  Read before deciding: .flowbook/records/tasks/bug-1/evidence/plan-1/PLAN.md
+
+  To answer, in your own terminal: flowbook human approve bug-1 plan. Once it's answered, tell me and I'll check the
+  task and continue to the fix. The ship gate and the review gates still wait for you later.
+
+✻ Baked for 3m 0s · done 8:55 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ check the bug-1 task status
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Teach auto mode about your environment?
+
+  Auto mode works better when it knows your environment. Takes about a minute.
+
+  ❯ 1. Yes
+    2. Not now
+    3. Don't show again
+
+  enter to confirm · esc to cancel
