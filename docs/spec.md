@@ -586,7 +586,9 @@ number of folders. A raise from a trigger is written by the CLI with `trigger` s
 | `approval` | Each run needs a one-use human approval (hook H2). |
 | `agent` | Agents may do it. Opt-in per project (D5). |
 
-Default: as above. Authority does not depend on level.
+Default: as above. Authority does not depend on level. Hook H2 takes the commands that count as
+paid builds from the key `paid_builds` (§6.5) of the project config and of the task's pinned config
+together, read when the worker is started; with no pattern in either it does nothing (decision M2-15).
 
 ### 6.5 Config schema
 
@@ -605,6 +607,7 @@ flows under `flows`. Unknown top-level keys are an error, so typos are caught.
 | `session` | string | no | `continue` | `continue` or `fresh` |
 | `approval` | object | no | — | `code_ttl_min` (30), `tty_timeout_s` (120) |
 | `data_rules` | list | no | core default | `{name, pattern}`: a Python regular expression. A hit refuses the write (§2.3 step 5). The core default holds generic patterns only (private key blocks, `password=`/`secret=`/`token=` followed by a long value). Packs add their own. |
+| `paid_builds` | list | no | `[]` | command patterns (strings) of the project's paid builds, for hook H2 (§6.4); at most 1,000 bytes each, 8,192 for the list as quoted in the hook command |
 | `pack` | object | no | — | adapter module paths: `source`, `code_host`, `verify`, `report`, `notify`; `skills_required[]` |
 | `flows` | object | yes | — | flow id → flow |
 
@@ -672,7 +675,8 @@ whatever flags are given (`--by-human` only asks for the human channel; it is no
 
 `gate.answered`, `level.lowered`, `outbox.approved`, `task.cancelled`, `task.retyped`,
 `task.reopened`, `task.criteria_changed`, `task.config_migrated`, `task.closed` with `superseded`,
-and `question.answered` when not marked `relayed`.
+`outbox.posted` when it is not written by a pack adapter (decision M2-24), and `question.answered`
+when not marked `relayed`.
 
 ### 7.2 The `tty` channel
 
@@ -995,6 +999,7 @@ The spec defines events, not command names. This table maps the PRD's commands t
 | `wf level raise` | `level.raised`; with `--by-human`, `level.lowered` (H) |
 | `wf evidence add` | `evidence.added` |
 | `wf outbox add / list / approve` | `outbox.drafted`; none; `outbox.approved` (H) |
+| `human posted`, `record withdraw` (§11.2; not in the PRD list, decision M2-24) | `outbox.posted` (H); `outbox.withdrawn` |
 | `wf lesson add`, `wf correction add` | `lesson.added`, `correction.added` |
 | `wf board` | none, or `record.repaired` (§2.3 step 2); re-renders |
 | `wf reconcile`, `wf score`, `wf eval` | none, `score.written`, none |
@@ -1024,11 +1029,11 @@ The spec is written in events, so a later change to the verbs does not change it
 | `check` | the invariants in §10, plus `--live` for what `reconcile` does (§8.7) |
 | `task` | `new`, `show`, `status` (§8.8), `ship`, `round`, `close`, `cancel` (a request, from agents) |
 | `stage` | `start` (prints the brief, §11.1), `done` (requests the gate if active), `block`, `unblock`, `abort` |
-| `record` | `evidence`, `note`, `question`, `answer` (relayed, manager only; decision M2-7), `correction`, `lesson`, `raise`, `draft` (outbox) |
+| `record` | `evidence`, `note`, `question`, `answer` (relayed, manager only; decision M2-7), `correction`, `lesson`, `raise`, `draft` and `withdraw` (outbox) |
 | `render` | `task`, `board`, `score`, `outbox` |
 | `eval` | `static`, `scenario` |
 | `sync` | push the records history when `records.remote` is set |
-| `human` | every human-only action (§7.1): `approve`, `changes` or `back` a gate, `lower`, `post`, `cancel`, `retype`, `reopen`, `criteria`, `migrate`, `supersede`, `answer` |
+| `human` | every human-only action (§7.1): `approve`, `changes` or `back` a gate, `lower`, `post`, `posted`, `cancel`, `retype`, `reopen`, `criteria`, `migrate`, `supersede`, `answer` |
 
 The subcommands `task status`, `stage block`, `stage unblock`, `stage abort`, `human supersede`
 and `human answer` go beyond PRD-change item 9; they are added so every event in §3.4 has a

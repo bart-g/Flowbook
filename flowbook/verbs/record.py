@@ -1,4 +1,5 @@
-"""`flowbook record`: evidence, note, question, correction, lesson, raise, draft (spec §11.2).
+"""`flowbook record`: evidence, note, question, correction, lesson, raise, draft, withdraw, more
+(spec §11.2).
 
 Each kind is one module in `flowbook/record_kinds/` with `register(subparsers)`. This verb only
 discovers them, so tasks that add a kind write their own file and nothing else.

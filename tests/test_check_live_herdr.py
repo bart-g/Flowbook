@@ -16,7 +16,7 @@ import unittest
 from test_adapter_herdr_live import CLEAN_ENV, LIVE, git
 
 from flowbook.adapters import herdr as H
-from flowbook.adapters import herdr_view
+from flowbook.adapters import herdr_read
 
 PREFIX = "fbt15-"
 
@@ -86,7 +86,7 @@ class LiveView(unittest.TestCase):
         cls.stop_server()
 
     def view(self):
-        return herdr_view.live_view([self.repo], backend=H.HerdrBackend(self.t))
+        return herdr_read.live_view([self.repo], backend=H.HerdrBackend(self.t))
 
     def test_view_shapes_and_restart(self):
         v = self.view()

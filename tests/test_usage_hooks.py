@@ -16,6 +16,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(__file__))
 
 from flowbook.hooks import entry, settings, usage  # noqa: E402
+from t05_fixtures import FixtureCase  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "fixtures", "usage")
@@ -360,12 +361,12 @@ class AgentCannotWrite(unittest.TestCase):
             case.doCleanups()
 
 
-class Builder(unittest.TestCase):
+class Builder(FixtureCase):        # a real project: the builder always reads its config (PBK)
     AUTH = {"commit": "human", "push": "human", "open_change_request": "human",
             "post": "outbox", "paid_build": "approval"}
 
     def build(self, **kw):
-        return settings.worker_settings(task="T7", project="/p/home", worktrees=["/w/t7"],
+        return settings.worker_settings(task="T7", project=str(self.project), worktrees=["/w/t7"],
                                         python="/usr/bin/python3", authority=self.AUTH,
                                         records="/p/home/.flowbook/records", **kw)
 

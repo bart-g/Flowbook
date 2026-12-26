@@ -4,8 +4,13 @@ A backend adapter starts worker sessions in their own worktrees and talks to the
 offers the same named operations, so the manager and the watcher never depend on one backend:
 
   check            the backend is reachable and its protocol is supported
-  spawn            a new session in a new pane of a worktree; sets FLOWBOOK_ACTOR and FLOWBOOK_AGENT
-  send             one prompt (text), only when the turn has ended and no dialog shows
+  spawn            a new session in a new pane of a worktree; sets FLOWBOOK_ACTOR and FLOWBOOK_AGENT;
+                   never without Flowbook's hook settings, its only settings, from their own
+                   input, checked against the builder and the project config, written by the
+                   adapter to a settings file (decisions M2-10, M2-14); no argument takes
+                   free-form settings or a settings path
+  send             one prompt (text), only when the turn has ended and no dialog shows; never
+                   text that starts with ! (Claude would run it as a shell command)
   control          one control key (interrupt or escape), separate from text
   wait             wait for a state
   read             the visible screen, with the dialog it shows (if any)
@@ -21,7 +26,9 @@ A backend may also offer, as a module function, a read-only view for `flowbook c
   live_view        agents (name, state, pane, workspace, path), open worktrees per repo, and the
                    panes whose agent left (from recorded events); calls nothing that changes state
 
-The watcher (watch.py, run as `python3 -m flowbook.adapters.watch`) uses read operations only:
+A backend keeps its read calls (live_view and the watcher's) in one read module with one list of
+allowed methods. The watcher (watch.py, run as `python3 -m flowbook.adapters.watch`) uses read
+operations only:
   agents           every agent the backend knows, with its state and change counter
   read             as above
   subscribe        an event stream: agents found or released, state changes of given panes
